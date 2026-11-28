@@ -11,6 +11,8 @@ import type { ToolName } from './_tools/_tool';
 
 /** A frame on the screen. Sizes are CSS pixels in the unzoomed screen. */
 export interface FrameSlot {
+  /** The item the frame is from, and its index among that item's frames. */
+  k: number;
   index: number;
   frame: Frame;
   box: HTMLElement;
@@ -34,14 +36,15 @@ export function placeBoxes(boxes: HTMLElement[], rects: readonly ScreenBox[]): v
   boxes.forEach((box, i) => Object.assign(box.style, { left: rects[i].x + 'px', top: rects[i].y + 'px', width: rects[i].w + 'px', height: rects[i].h + 'px' }));
 }
 
-/** Slots for `frames`, the first being frame number `first`, placed at `rects`; the last is a part when `part`. */
-export function placeSlots(frames: Frame[], first: number, rects: readonly ScreenBox[], part = false): FrameSlot[] {
+/** Slots for `frames`, the i-th being frame `at[i].f` of item `at[i].k`, placed at `rects`; the last is a part when `part`. */
+export function placeSlots(frames: Frame[], at: readonly { k: number; f: number }[], rects: readonly ScreenBox[], part = false): FrameSlot[] {
   const boxes = frames.map(() => el('div', 'page'));
   placeBoxes(boxes, rects);
   return frames.map((frame, i) => {
     const r = rects[i];
     const slot: FrameSlot = {
-      index: first + i,
+      k: at[i].k,
+      index: at[i].f,
       frame,
       box: boxes[i],
       x: r.x, y: r.y, w: r.w, h: r.h,

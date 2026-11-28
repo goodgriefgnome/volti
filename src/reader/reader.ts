@@ -174,6 +174,8 @@ class Reader {
       toast: this.toast,
       item: () => this.items[this.pager.k],
       current: () => this.current,
+      scoreOf: (k) => this.scores.get(this.items[k].scoreId),
+      k: () => this.pager.k,
       frames: () => this.pager.frames,
       frame: () => this.pager.frame,
       strip: (frames) => this.pager.strip(frames),

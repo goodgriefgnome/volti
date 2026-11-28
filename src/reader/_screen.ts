@@ -29,6 +29,10 @@ export interface ScreenHost {
   item(): Item;
   /** Its score, once open. */
   current(): OpenScore | undefined;
+  /** Item k's score, once open. */
+  scoreOf(k: number): OpenScore | undefined;
+  /** The item read: the current entry. */
+  k(): number;
   /** Its frames. */
   frames(): Frame[];
   /** The first frame on the screen. */
@@ -67,8 +71,8 @@ export class Screen {
   private seq = 0;
   /** Aborted when the screen changes: the pages drawn ahead for it are no longer wanted. */
   private ahead = new AbortController();
-  /** Page canvases drawn at the frame's width, by 0-based page, for the frames on screen. */
-  private pages = new Map<number, HTMLCanvasElement>();
+  /** Page canvases drawn at the frame's width, by score and 0-based page, for the frames on screen. */
+  private pages = new Map<string, Map<number, HTMLCanvasElement>>();
   /** The toast asking for access to the scores folder shows, until a page is drawn. */
   private askingAccess = false;
   /** What the screen holds now: its boxes (slots and the blank), and the first frame it shows. */
@@ -185,7 +189,7 @@ export class Screen {
     // Full screen missed as the reader opened (access took long to allow): asked for again by a turn
     // that shows its screen, not before, as asking for access needs the turn's tap more.
     if (turned && !document.fullscreenElement) void document.documentElement.requestFullscreen?.().catch(() => {});
-    this.pages = new Map([...widths.keys()].map((p, i) => [p, first[i].canvas]));
+    this.pages = new Map([[cur.id, new Map([...widths.keys()].map((p, i) => [p, first[i].canvas]))]]);
 
     // In a setlist the empty stretch past a score's last frame holds the next entry's title.
     const extra: HTMLElement[] = [];
@@ -195,7 +199,7 @@ export class Screen {
       Object.assign(blank.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
       extra.push(blank);
     }
-    this.slotList = placeSlots(on, frame, sc.boxes, sc.part !== undefined);
+    this.slotList = placeSlots(on, on.map((_, i) => ({ k: host.k(), f: frame + i })), sc.boxes, sc.part !== undefined);
     for (const s of this.slotList) this.draw(s, cur.state);
     this.put([...this.slotList.map((s) => s.box), ...extra], slide, strip.along, stripDistance(strip, this.firstFrame, frame));
     this.firstFrame = frame;
@@ -215,7 +219,7 @@ export class Screen {
     try {
       for (let r = await drawing.next(); !r.done; r = await drawing.next()) {
         if (seq !== this.seq) { void drawing.return?.().catch(() => {}); return; }
-        this.pages.set(p, r.value.canvas);
+        this.pages.get(this.host.current()!.id)?.set(p, r.value.canvas);
         for (const s of this.slotList) if (s.frame.items.some((i) => i.cut.page === p)) this.draw(s, this.host.current()!.state);
       }
     } catch (e) {
@@ -252,11 +256,12 @@ export class Screen {
 
   /** Draw a frame's music and ink at its current layout. */
   draw(slot: FrameSlot, s: State, hatches?: Hatches, extra?: Marking) {
-    drawSlot(slot, this.pages, this.host.current()!.aspects, s.ink, hatches, extra);
+    const score = this.host.scoreOf(slot.k)!;
+    drawSlot(slot, this.pages.get(score.id) ?? new Map(), score.aspects, s.ink, hatches, extra);
   }
 
   drawInk(slot: FrameSlot, s: State, extra?: Marking) {
-    drawSlotInk(slot, this.host.current()!.aspects, s.ink, extra);
+    drawSlotInk(slot, this.host.scoreOf(slot.k)!.aspects, s.ink, extra);
   }
 
   /** Each slot takes its frame of `frames` (by its index) and its ink is drawn from `s`. */
