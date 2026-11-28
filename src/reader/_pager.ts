@@ -58,6 +58,7 @@ export class Pager {
   private run: Run | null = null;
   private perItem: Frame[][] = [];
   /** Saved scores and aspects of items not open, to lay their frames out; null when there are none. */
+  private workAt: { k: number; first: number } | null = null;
   private known = new Map<string, { score: Score; aspects: Aspects } | null>();
   /** The score offered by turning past this one's end: turning that way again while it is offered opens it. */
   private offered: Offer | null = null;
@@ -78,6 +79,20 @@ export class Pager {
 
   /** An item is opening: nothing is shown until it has, and turning does nothing. */
   get loading(): boolean { return this.opening; }
+
+  /**
+   * The item writing and cutting work on, a frame's own score: by score the item read; continuous
+   * the current entry, until a pointer goes down on a frame of another entry (`setWork`), and
+   * only while the screen stays where it is.
+   */
+  get work(): number { return this.run && this.workAt && this.workAt.first === this.first ? this.workAt.k : this.k; }
+
+  setWork(k: number) {
+    if (this.run) this.workAt = { k, first: this.first };
+  }
+
+  /** The working item's score, once open. */
+  get working(): OpenScore | undefined { return this.host.scores.get(this.items[this.work].scoreId); }
 
   /** The current item's score, once open; undefined while it opens or when it can't be. */
   get current(): OpenScore | undefined { return this.host.scores.get(this.items[this.k].scoreId); }
@@ -277,7 +292,7 @@ export class Pager {
 
   /** `relayout`, continuous: the edit is in the current entry's score, so `afterEdit` works on its frames, the screen's first and last converted into them. */
   private relayoutRun(focus?: string) {
-    const w = this.k, old = this.run!;
+    const w = this.work, old = this.run!;
     const before = this.perItem[w].flatMap((f) => f.items.map((p) => p.cut));
     const first = locate(old, this.first), last = locate(old, this.screen.last);
     const into = (at: { k: number; f: number }, n: number) => (at.k < w ? 0 : at.k > w ? n - 1 : Math.min(at.f, n - 1));

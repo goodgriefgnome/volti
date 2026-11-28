@@ -45,15 +45,15 @@ export class Changes {
    */
   commit(s: State, focus?: string) {
     const { host, pager } = this;
-    const cur = pager.current!;
-    this.undos.record({ open: cur, state: cur.state, reading: host.reading.snapshot(), k: pager.k, focus });
+    const cur = pager.working!;
+    this.undos.record({ open: cur, state: cur.state, reading: host.reading.snapshot(), k: pager.work, focus });
     // Every setlist's excerpts of the score, and its named excerpts, follow the edit.
-    this.setState(host.reading.edited(pager.k, cur.id, cur.state.score.cuts, s), focus);
+    this.setState(host.reading.edited(pager.work, cur.id, cur.state.score.cuts, s), focus);
   }
 
   /** Show the current score in state `s`, saving it; the setlists have been changed already. */
   private setState(s: State, focus?: string) {
-    const cur = this.pager.current!;
+    const cur = this.pager.working!;
     cur.state = s;
     this.saver.soon(cur);
     this.host.changed();
@@ -62,7 +62,7 @@ export class Changes {
 
   /** The eraser took strokes away: show and save them gone, but leave the undo step until it lifts. */
   showSweep(s: State, slot: FrameSlot) {
-    const cur = this.pager.current!;
+    const cur = this.pager.working!;
     cur.state = s;
     this.saver.soon(cur);
     this.screen.drawInk(slot, s);
@@ -71,7 +71,7 @@ export class Changes {
   /** One undo step for the whole sweep of the eraser. */
   endSweep(before: State, slot: FrameSlot) {
     const { host, pager } = this;
-    this.undos.record({ open: pager.current!, state: before, reading: host.reading.snapshot(), k: pager.k, focus: slot.frame.items[0]?.cut.id });
+    this.undos.record({ open: pager.working!, state: before, reading: host.reading.snapshot(), k: pager.work, focus: slot.frame.items[0]?.cut.id });
     pager.refreshFrames();
     slot.frame = pager.itemFrames(slot.k)[slot.index];
     host.changed();
@@ -91,9 +91,10 @@ export class Changes {
   private restore(e: Undo) {
     const { pager } = this;
     this.host.reading.restore(e.reading);
-    if (e.k === pager.k && pager.current === e.open) { this.setState(e.state, e.focus); return; }
+    if (e.k === pager.work && pager.working === e.open) { this.setState(e.state, e.focus); return; }
     e.open.state = e.state;
     this.saver.soon(e.open);
-    void pager.goTo(e.k, e.focus);
+    // Continuous, the screen may start in an earlier entry: writing goes on in the score undone.
+    void pager.goTo(e.k, e.focus).then(() => pager.setWork(e.k));
   }
 }

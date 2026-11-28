@@ -178,7 +178,7 @@ class Reader {
       count: (k) => this.pager.itemFrames(k).length,
       ensure: (k) => this.scores.ensure(k, true),
       reflow: () => this.pager.scoreOpened(),
-      current: () => this.current,
+      current: () => this.pager.current,
       scoreOf: (k) => this.scores.get(this.items[k].scoreId),
       k: () => this.pager.k,
       frames: () => this.pager.frames,
@@ -216,8 +216,8 @@ class Reader {
       draw: () => this.draw,
       drawProgressive: () => this.drawProgressive,
       state: () => this.state,
-      frames: () => this.pager.itemFrames(this.pager.k),
-      slots: () => this.screen.slots.filter((s) => s.k === this.pager.k),
+      frames: () => this.pager.itemFrames(this.pager.work),
+      slots: () => this.screen.slots.filter((s) => s.k === this.pager.work),
       zoom: () => this.zoomer.zoom,
     };
     this.editor = new CutEditor({
@@ -227,6 +227,7 @@ class Reader {
       thumbnails: (page, w) => canvasesOf(this.drawProgressive(page + 1, Math.round(w * dpr()))),
       cancelGesture: () => this.input.cancelGesture(),
       say: (t) => this.say(t),
+      work: (k) => this.setWork(k),
       changed: () => this.syncBar(),
     });
     this.closeUp = new CloseUp(view);
@@ -234,6 +235,8 @@ class Reader {
     const base: DeskBase = {
       ...view,
       editor: this.editor,
+      allSlots: () => this.screen.slots,
+      work: (k) => this.setWork(k),
       drawState: (slot, s) => this.screen.drawInk(slot, s),
       say: (t) => this.say(t),
       setZoom: (z) => this.zoomer.set(z),
@@ -387,8 +390,8 @@ class Reader {
 
   private get items() { return this.reading.items; }
 
-  /** The current item's score, once open; undefined while it opens or when it can't be. */
-  private get current(): OpenScore | undefined { return this.pager.current; }
+  /** The score being written on and cut: the working item's, once open; undefined while it opens or when it can't be. */
+  private get current(): OpenScore | undefined { return this.pager.working; }
   private get state(): State { return this.current!.state; }
   private get aspects(): Aspects { return this.current!.aspects; }
   private get draw(): DrawPage { return this.current!.draw!; }
@@ -464,7 +467,7 @@ class Reader {
   }
 
   private showTitle() {
-    const it = this.items[this.pager.k], cur = this.current;
+    const it = this.items[this.pager.k], cur = this.pager.current;
     if (this.reading.what.kind === 'excerpt' && cur) this.toolbar.title.textContent = `${this.reading.excerptName(this.pager.k, cur.state.score, cur.aspects)} · ${it.title}`;
     else if (!this.reading.setlistId) this.toolbar.title.textContent = it.title;
     else showSetlistTitle(this.toolbar.title, this.pager.k, this.items.length, it.title);
@@ -474,16 +477,29 @@ class Reader {
     if (this.reading.setlistId) this.card.show(this.pager.k, this.items.length, this.items[this.pager.k].title);
   }
 
-  private decorate() {
-    this.editor.decorate(this.screen.slots.filter((s) => s.k === this.pager.k && !s.part), this.pager.itemFrames(this.pager.k));
+  /** Writing and cutting go to item k's score from now on; the selection ends with the change. */
+  private setWork(k: number) {
+    if (k === this.pager.work) return;
+    this.desk.deselect();
+    this.pager.setWork(k);
+    this.syncBar();
+  }
+
+  /** The cut editor's tabs on every frame on the screen, each in its own score. */
+  private decorate(preview?: Frame[]) {
+    const work = this.pager.work;
+    this.editor.decorate(this.screen.slots.filter((s) => !s.part), (k) => {
+      const score = this.scores.get(this.items[k].scoreId);
+      return { frames: k === work && preview ? preview : this.pager.itemFrames(k), state: score!.state, aspects: score!.aspects, working: k === work };
+    }, !!preview);
   }
 
   /** While a cut is dragged: show it with the layout frozen, the music being cut away hatched. */
   private preview(s: State | null, frames: Frame[] | null, hatches?: Hatches) {
-    const k = this.pager.k, all = frames ?? this.pager.itemFrames(k);
+    const k = this.pager.work, all = frames ?? this.pager.itemFrames(k);
     this.closeUp.drop();
     this.screen.redraw(k, all, s ?? this.state, hatches);
-    this.editor.decorate(this.screen.slots.filter((slot) => slot.k === k && !slot.part), all, !!frames);
+    this.decorate(frames ?? undefined);
   }
 
   /** Do what a gesture asks; whether a page turn went through the gate (which drops one too soon after the last). */
