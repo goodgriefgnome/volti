@@ -337,7 +337,8 @@ export class Pager {
     if (t.to === 'screen') {
       this.first = starts[t.screen];
       this.host.changed();
-      void this.screen.show({ turned: true, slide: dir });
+      // Continuous, a turn may bring other entries near: keep their scores open, and open them ahead.
+      void this.screen.show({ turned: true, slide: dir }).then(() => { if (this.run) this.keepNear(); });
     } else if (t.to === 'item') {
       this.host.changed();
       void this.goTo(t.k, t.at, true);

@@ -182,12 +182,13 @@ export class Screen {
     this.lastShown = frame + on.length - 1;
     this.lastWhole = frame + sc.whole.length - 1;
     // Continuous: the scores of the frames on the screen open now, a password being asked for when one comes on.
+    // A placeholder for an entry not known yet opens too: once open, its frames take its place (a new show).
     if (continuous) {
-      const ks = [...new Set(on.filter((x) => x.frame.items.length).map((x) => x.k))];
+      const ks = [...new Set(on.filter((x) => { const i = host.item(x.k); return !i.missing && !i.needsAccess; }).map((x) => x.k))];
       await Promise.all(ks.map((k) => host.ensure(k)));
       if (seq !== this.seq) return;
-      // One that could not be opened is a placeholder on the strip now: lay it again.
-      if (ks.some((k) => !host.scoreOf(k)?.draw)) { host.reflow(); return; }
+      // One with frames that could not be opened is a placeholder on the strip now: lay it again.
+      if (on.some((x) => x.frame.items.length && !host.scoreOf(x.k)?.draw)) { host.reflow(); return; }
     }
     // The frames with something on them, by item: each item's pages drawn at the widths of its boxes.
     const groups = new Map<number, typeof on>();
