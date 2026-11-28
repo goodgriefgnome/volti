@@ -67,6 +67,7 @@
 /* A group never wraps; the bar wraps whole groups (above). */
 .bar .group { display: flex; gap: var(--space-1); align-items: center; min-width: 0; }
 .bar button { min-height: var(--control); min-width: var(--control); padding: var(--space-2) var(--space-3); background: transparent; color: inherit; border: 0; border-radius: var(--radius); }
+.bar .continuous-button[hidden] { display: none; }
 .bar .cuts-button, .bar .advance-button { display: flex; align-items: center; gap: var(--space-2); }
 .bar .title { font: italic var(--text-md) var(--font-brand); line-height: 22px; max-width: 32ch; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar .page-info { font-size: var(--text-sm); font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }

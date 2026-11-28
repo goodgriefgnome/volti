@@ -297,6 +297,7 @@ class Reader {
       panel: (t) => this.desk.panel(t),
       undo: () => this.changes.undo(),
       redo: () => this.changes.redo(),
+      continuous: () => this.toggleContinuous(),
       advance: () => {
         void saveAdvance(advance() === 'page' ? 'screen' : 'page').catch((e) => failedOnce('save how pages advance', e));
         this.syncBar();
@@ -407,6 +408,7 @@ class Reader {
       canUndo: this.changes.canUndo,
       canRedo: this.changes.canRedo,
       advance: advance(),
+      continuous: this.reading.setlistId ? !!this.reading.setlist?.continuous : undefined,
     });
     this.scope.hidden = this.reading.what.kind === 'score' || !this.editor.enabled;
     this.root.classList.toggle('writing', this.desk.active !== 'hand');
@@ -475,6 +477,18 @@ class Reader {
 
   private showCard() {
     if (this.reading.setlistId) this.card.show(this.pager.k, this.items.length, this.items[this.pager.k].title);
+  }
+
+  /** The setlist is read as one score, or by score: the reader lands on the first frame it was showing, in the entry it was in. Not an undo step. */
+  private toggleContinuous() {
+    const setlist = this.reading.setlist;
+    if (!setlist) return;
+    const k = this.pager.k, first = this.screen.slots[0];
+    // The cut of the first frame on the screen, when it has one (a placeholder has none).
+    const at = first && first.k === k ? first.frame.items[0]?.cut.id : undefined;
+    this.reading.setMode(!setlist.continuous);
+    this.changes.saver.soon();
+    void this.pager.goTo(k, at ?? 'first');
   }
 
   /** Writing and cutting go to item k's score from now on; the selection ends with the change. */

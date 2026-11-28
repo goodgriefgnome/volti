@@ -38,14 +38,18 @@ export function _fitted(aspect: number, W: number, H: number, gap: number, small
   return along ? { w: share, h: Math.floor(share * aspect + 1e-6) } : { w: Math.floor(share / aspect + 1e-6), h: share };
 }
 
-/** The strip of frames of these aspects on a W × H stage (CSS pixels) at `scale` device pixels per CSS pixel. */
-export function layStrip(aspects: readonly number[], W: number, H: number, scale: number, smallest: number): Strip {
+/**
+ * The strip of frames of these aspects on a W × H stage (CSS pixels) at `scale` device pixels per
+ * CSS pixel. `count` is the number of frames the item has, which caps a frame's share: more than
+ * these, where they are some of a continuous setlist's.
+ */
+export function layStrip(aspects: readonly number[], W: number, H: number, scale: number, smallest: number, count = aspects.length): Strip {
   const Wd = Math.round(W * scale), Hd = Math.round(H * scale), gap = Math.round(GAP * scale);
   const along = Wd > Hd ? 'x' : 'y';
   const length = along === 'x' ? Wd : Hd, across = along === 'x' ? Hd : Wd;
   let at = 0;
   const frames = aspects.map((a): StripFrame => {
-    const { w, h } = _fitted(a, Wd, Hd, gap, smallest, aspects.length);
+    const { w, h } = _fitted(a, Wd, Hd, gap, smallest, count);
     const len = along === 'x' ? w : h, size = along === 'x' ? h : w;
     const f = { at, len, size, off: Math.floor((across - size) / 2) };
     at += len + gap;
@@ -118,8 +122,8 @@ export function stripDistance(s: Strip, a: number, b: number): number {
 }
 
 /** Each page the frames are cut from, with the widths (CSS pixels) it is drawn at: every frame at its fitted width. */
-export function stripPageWidths(frames: readonly Frame[], W: number, H: number, scale: number, smallest: number): Map<number, Set<number>> {
-  const strip = layStrip(frames.map((f) => f.aspect), W, H, scale, smallest);
+export function stripPageWidths(frames: readonly Frame[], W: number, H: number, scale: number, smallest: number, count = frames.length): Map<number, Set<number>> {
+  const strip = layStrip(frames.map((f) => f.aspect), W, H, scale, smallest, count);
   const out = new Map<number, Set<number>>();
   frames.forEach((f, i) => {
     const w = strip.along === 'x' ? strip.frames[i].len : strip.frames[i].size;

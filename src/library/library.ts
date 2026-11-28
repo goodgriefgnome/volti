@@ -522,7 +522,8 @@ export class Library implements LibraryHost {
       this.scoresSection.search.blur();
       window.scrollTo(0, scrolled);
       // Redrawn with what may have changed in the reader (a score renamed, moved or removed is in the records), then back where it was.
-      void this.loadSetlists().then(() => { this.scoresSection.render(); window.scrollTo(0, scrolled); });
+      // The setlists too (the reader may have changed how one is read), which keeps their pages saved offline again.
+      void this.loadSetlists().then(() => { this.render(); window.scrollTo(0, scrolled); });
     };
     try {
       // Opening is a tap, so a score's original can ask for access to the scores folder for this

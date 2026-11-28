@@ -92,6 +92,14 @@ describe('stripScreen', () => {
   });
 });
 
+describe('layStrip with a count', () => {
+  it('sizes frames by the count: two A4 frames with a count of 6 get what a 6-frame strip gives', () => {
+    const two = layStrip([P, P], 1280, 800, 1, 0.6, 6), six = layStrip(Array(6).fill(P), 1280, 800, 1, 0.6);
+    expect(two.frames[0].len).toBe(six.frames[0].len);
+    expect(layStrip([P, P], 1280, 800, 1, 0.6).frames[0].len).toBeGreaterThan(two.frames[0].len);
+  });
+});
+
 describe('screenStarts', () => {
   const s = layStrip(example, 1280, 800, 1, 0.9);
   it('advances by screens', () => {

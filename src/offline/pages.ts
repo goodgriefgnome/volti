@@ -12,7 +12,8 @@ import { titleOf } from '../originals/path-utils';
 import { NoAccess, PasswordNotGiven, Unreachable, type Original, type SourceFile } from '../originals/types';
 import { pinPages } from '../page-cache/cache';
 import type { PinnedKey, PinnedPage } from '../page-cache/types';
-import { offlinePageWidths } from '../render/screen';
+import { setlistPageWidths } from '../render/screen';
+import type { Aspects, Cut } from '../scores/model';
 import { smallestScale } from '../settings/turning';
 import { loadScore } from '../scores/store';
 import { pack } from '../scores/frames';
@@ -67,6 +68,8 @@ async function make(signal: AbortSignal, originals: readonly SourceFile[], setli
   // Scores whose pages can't be worked out (never opened, and their PDF can't be now): their pages stay as they are.
   const unknown: string[] = [];
   const scores = new Map<string, PinnedPage[]>();
+  /** Each score's aspects and cuts, for those that can be worked out. */
+  const loaded = new Map<string, { aspects: Aspects; cuts: Cut[] }>();
   /** Why each score's pages may not be saved; a score that can be read but whose pages fail to draw is `missing`. */
   const blocked = new Map<string, { why: Blocked; title: string }>();
   /** The pages each entry plays. */
@@ -91,21 +94,33 @@ async function make(signal: AbortSignal, originals: readonly SourceFile[], setli
     }
     if (!aspects) { unknown.push(id); continue; }
     const { state } = await loadScore(id, aspects);
-    const widths = new Map<number, Set<number>>();
-    for (const e of entries.filter((e) => e.scoreId === id)) {
-      const keys: string[] = [];
-      for (const [p, ws] of offlinePageWidths(pack(excerptCuts(state.score.cuts, e), aspects), W, H, scale, smallestScale())) {
-        for (const w of ws) {
-          const pxWidth = Math.round(w * scale);
-          widths.set(p + 1, (widths.get(p + 1) ?? new Set()).add(pxWidth));
-          keys.push(pageKey(id, p + 1, pxWidth));
-        }
-      }
-      entryKeys.set(e, keys);
-    }
-    scores.set(id, [...widths].flatMap(([page, ws]) => [...ws].map((pxWidth) => ({ page, pxWidth, aspect: aspects![page - 1] }))));
+    loaded.set(id, { aspects, cuts: state.score.cuts });
   }
   if (signal.aborted) return;
+  // Each setlist's entries drawn at the widths its strip gives, in its mode; an entry in several setlists collects those of each.
+  const widths = new Map<string, Map<number, Set<number>>>();
+  for (const s of live) {
+    const frames = s.entries.map((e) => { const l = loaded.get(e.scoreId); return l ? pack(excerptCuts(l.cuts, e), l.aspects) : []; });
+    setlistPageWidths(frames, !!s.continuous, W, H, scale, smallestScale()).forEach((byPage, i) => {
+      const e = s.entries[i], keys: string[] = [];
+      if (!loaded.has(e.scoreId)) return;
+      const have = widths.get(e.scoreId) ?? new Map<number, Set<number>>();
+      for (const [p, ws] of byPage) {
+        for (const w of ws) {
+          const pxWidth = Math.round(w * scale);
+          have.set(p + 1, (have.get(p + 1) ?? new Set()).add(pxWidth));
+          keys.push(pageKey(e.scoreId, p + 1, pxWidth));
+        }
+      }
+      widths.set(e.scoreId, have);
+      entryKeys.set(e, keys);
+    });
+  }
+  for (const [id, byPage] of widths) {
+    const aspects = loaded.get(id)!.aspects;
+    scores.set(id, [...byPage].flatMap(([page, ws]) => [...ws].map((pxWidth) => ({ page, pxWidth, aspect: aspects[page - 1] }))));
+  }
+  for (const id of loaded.keys()) if (!scores.has(id)) scores.set(id, []);
 
   const needs = new Map(live.map((s) => [s.id, [...new Set(s.entries.flatMap((e) => entryKeys.get(e) ?? []))]]));
   const saved = new Set<string>();

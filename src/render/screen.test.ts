@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { pack } from '../scores/frames';
 import { aspects, cut, sarabande } from '../scores/testing';
-import { offlinePageWidths, pageWidths } from './screen';
+import { offlinePageWidths, pageWidths, setlistPageWidths } from './screen';
 import { stripPageWidths } from './strip';
 
 describe('pageWidths', () => {
@@ -32,5 +32,22 @@ describe('offlinePageWidths', () => {
     const tall = pack([cut(0), cut(1), cut(2)], aspects);
     const at90 = offlinePageWidths(tall, 1280, 800, 1, 0.9), at60 = offlinePageWidths(tall, 1280, 800, 1, 0.6);
     expect(Math.min(...[...at60.get(0)!])).toBeLessThan(Math.min(...[...at90.get(0)!]));
+  });
+});
+
+describe('setlistPageWidths', () => {
+  const two = pack([cut(0, 0, 1), cut(1, 0, 1)], aspects), four = pack([cut(0, 0, 1), cut(1, 0, 1), cut(2, 0, 1), cut(0, 0, 1)], aspects);
+  it('by score, sizes each entry by its own frames', () => {
+    const [a] = setlistPageWidths([two, four], false, 1280, 800, 1, 0.6);
+    expect(a).toEqual(offlinePageWidths(two, 1280, 800, 1, 0.6));
+  });
+  it('continuous, gives a two-frame entry the widths of the whole setlist\'s strip', () => {
+    const [a] = setlistPageWidths([two, four], true, 1280, 800, 1, 0.6);
+    expect(a).toEqual(offlinePageWidths(two, 1280, 800, 1, 0.6, 6));
+    expect(Math.min(...[...a.get(0)!])).toBeLessThan(Math.min(...[...offlinePageWidths(two, 1280, 800, 1, 0.6).get(0)!]));
+  });
+  it('counts an entry with no frames as one', () => {
+    const [a] = setlistPageWidths([two, []], true, 1280, 800, 1, 0.6);
+    expect(a).toEqual(offlinePageWidths(two, 1280, 800, 1, 0.6, 3));
   });
 });
