@@ -617,3 +617,25 @@ DevTools (Application → IndexedDB → `volti-scores` → `kv`) to watch the re
     With reduce motion on, turns are instant; jumps (the title menu, the Advance button, rotating)
     never slide.
   - Offline: a setlist's pages are all saved again after changing the page scale.
+- **Continuous setlists** (a tablet in both orientations):
+  - A setlist reads by score exactly as before; its button (two pages joined, beside Page) is off.
+    A score or an excerpt read on its own has no such button.
+  - Turn it on: the reader stays on the page it showed. Pages run from score to score with no Next
+    box; the title, the score card and the page info follow the score whose page leads the screen,
+    and count only its pages.
+  - Advance Page and Screen both turn along the whole setlist, and back undoes forward across a
+    score's boundary; the last screen says "End of the setlist".
+  - Write with the pen, erase (a sweep is one undo step), select a symbol and cut, on a page of the
+    next score while it shares the screen: the change is in that score (open it alone to see); undo
+    and redo work across both. With a marking selected in one score, tap the other: the selection
+    goes.
+  - Turn Cuts on: both scores' frames have tabs; split a cut in the second score; the screen stays
+    where it was.
+  - Rotate, and change the smallest scale: the reader stays on the page it showed.
+  - Close and open the setlist: it resumes where it was, still continuous. Duplicate the setlist:
+    the copy is continuous. Switch it back: by score as before.
+  - A score needing a password in the middle: asked for when its page comes on the screen. A
+    missing score, and one whose folder needs access, each show as one page with their box, and
+    turns pass over it; Allow access shows it.
+  - Pages kept offline: with the folder unreachable, a continuous setlist's pages all show; they
+    are saved again after switching the mode.
