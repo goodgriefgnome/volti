@@ -16,17 +16,25 @@ export interface Entry extends Excerpt {
   scoreId: string;
 }
 
-/** A list of excerpts, read as one continuous score. */
+/** A list of excerpts: read by score, each starting on a screen of its own, or (`continuous`) as one long score. */
 export interface Setlist {
   id: string;
   title: string;
   archived: boolean;
+  /** Read as one long score: every entry's frames on one strip. Missing: read by score. */
+  continuous?: true;
   entries: Entry[];
 }
 
 export const _newId = () => crypto.randomUUID();
 
 export const newEntry = (scoreId: string): Entry => ({ id: _newId(), scoreId });
+
+/** The setlist read continuously (`on`) or by score: `continuous` set to true, or taken away. */
+export function setContinuous(s: Setlist, on: boolean): Setlist {
+  const { continuous: _was, ...rest } = s;
+  return on ? { ...rest, continuous: true } : rest;
+}
 
 export const newSetlist = (title: string): Setlist => ({ id: _newId(), title, archived: false, entries: [] });
 
@@ -87,7 +95,7 @@ export function moveEntry(s: Setlist, from: number, to: number): Setlist {
 
 /** A copy with new entry ids, keeping each entry's excerpt. */
 export function duplicate(s: Setlist): Setlist {
-  return { id: _newId(), title: `${s.title} (copy)`, archived: false, entries: s.entries.map((e) => ({ ...e, id: _newId() })) };
+  return { id: _newId(), title: `${s.title} (copy)`, archived: false, ...(s.continuous ? { continuous: true as const } : {}), entries: s.entries.map((e) => ({ ...e, id: _newId() })) };
 }
 
 /**

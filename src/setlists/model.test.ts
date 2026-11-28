@@ -4,7 +4,7 @@ import { insertPages, split } from '../scores/edits';
 import type { Score, State } from '../scores/model';
 import { cut, state } from '../scores/testing';
 import {
-  addEntries, defaultSetlist, duplicate, followScore, moveEntry, moveExcerpt, newEntry, newSetlist, setEntryExcerpt, withSetlist, type Setlist,
+  addEntries, defaultSetlist, duplicate, followScore, moveEntry, moveExcerpt, newEntry, newSetlist, setContinuous, setEntryExcerpt, withSetlist, type Setlist,
 } from './model';
 
 /** The cuts an excerpt plays, as [page, y0, y1]. */
@@ -156,3 +156,23 @@ describe('moveExcerpt', () => {
   });
 });
 
+
+describe('continuous', () => {
+  const base = (): Setlist => addEntries(newSetlist('Evening'), [{ scoreId: 'a' }, { scoreId: 'b' }]);
+  it('is set to true, or taken away, never false, leaving the rest as it was', () => {
+    const on = setContinuous(base(), true);
+    expect(on.continuous).toBe(true);
+    const off = setContinuous(on, false);
+    expect('continuous' in off).toBe(false);
+    expect({ ...off, continuous: undefined }).toEqual({ ...base(), id: off.id, entries: off.entries, continuous: undefined });
+    expect(off.entries).toEqual(on.entries);
+    expect(off.title).toBe('Evening');
+  });
+  it('is kept by duplicate, and absent when it was', () => {
+    expect(duplicate(setContinuous(base(), true)).continuous).toBe(true);
+    expect('continuous' in duplicate(base())).toBe(false);
+  });
+  it('is not set on a new setlist', () => {
+    expect('continuous' in newSetlist('x')).toBe(false);
+  });
+});

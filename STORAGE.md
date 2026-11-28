@@ -385,9 +385,11 @@ part of its setlist, not an excerpt here.
 ### `setlists` and `setlist:<id>`
 
 ```ts
-interface Setlist { id: string; title: string; archived: boolean; entries: Entry[] }
+interface Setlist { id: string; title: string; archived: boolean; continuous?: true; entries: Entry[] }
 interface Entry { id: string; scoreId: string; first?: string; last?: string }  // no first or last: the whole score
 ```
+
+`continuous` (only ever `true`): read as one long score; without it, by score.
 
 Setlist and entry ids are random UUIDs. `setlists` gives the order. A `setlist:<id>` that it
 doesn't list is ignored.
