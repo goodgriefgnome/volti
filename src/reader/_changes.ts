@@ -57,7 +57,7 @@ export class Changes {
     cur.state = s;
     this.saver.soon(cur);
     this.host.changed();
-    this.pager.relayout(s, focus);
+    this.pager.relayout(focus);
   }
 
   /** The eraser took strokes away: show and save them gone, but leave the undo step until it lifts. */
@@ -73,7 +73,7 @@ export class Changes {
     const { host, pager } = this;
     this.undos.record({ open: pager.current!, state: before, reading: host.reading.snapshot(), k: pager.k, focus: slot.frame.items[0]?.cut.id });
     pager.refreshFrames();
-    slot.frame = pager.frames[slot.index];
+    slot.frame = pager.itemFrames(slot.k)[slot.index];
     host.changed();
   }
 
