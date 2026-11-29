@@ -1,6 +1,5 @@
 // Where turning the page goes: to another screen of what is read (the next in its list, or the one before), to the next or previous entry of
-// a setlist, to the library's next or previous score from a score's own reader (offered first, and
-// opened by turning that way again), or nowhere. Pure: reader.ts does the turning.
+// a setlist, to the library's next or previous score from a score's own reader, or nowhere. Pure: reader.ts does the turning.
 
 import type { ReadingKind } from './_reading';
 
@@ -31,17 +30,4 @@ export function turnFrom(p: Place, dir: 1 | -1, kind: ReadingKind['kind']): Turn
   if (kind === 'score') return { to: 'score', dir };
   const k = p.k + dir;
   return k < 0 || k >= p.items ? { to: 'none' } : { to: 'item', k, at: dir > 0 ? 'first' : 'last' };
-}
-
-/** A score offered by turning past the end of another: turning the same way again before `until` opens it. */
-export interface Offer { dir: 1 | -1; id: string; until: number }
-
-/**
- * Turning past a score's end towards score `id` (none when there is no score that way), at time
- * `now`: open it, when it was offered and still is; offer it otherwise.
- */
-export function offerScore(offered: Offer | null, dir: 1 | -1, id: string | undefined, now: number, forMs: number): { open: boolean; offered: Offer | null } {
-  if (id === undefined) return { open: false, offered: null };
-  if (offered?.dir === dir && offered.id === id && now < offered.until) return { open: true, offered: null };
-  return { open: false, offered: { dir, id, until: now + forMs } };
 }

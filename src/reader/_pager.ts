@@ -21,10 +21,7 @@ import { setlistItems, type Reading } from './_reading';
 import type { Screen } from './_screen';
 import { saveLastRead } from './_store';
 import type { ToolDesk } from './_tool-desk';
-import { offerScore, turnFrom, type Offer } from './_turning';
-
-/** How long the next score is offered after turning past a score's end: as long as the toast saying so shows. */
-const OFFER_MS = 3500;
+import { turnFrom } from './_turning';
 
 export interface PagerHost {
   reading: Reading;
@@ -59,8 +56,6 @@ export class Pager {
   /** Saved scores and aspects of items not open, to lay their frames out; null when there are none. */
   private workAt: { k: number; first: number } | null = null;
   private known = new Map<string, { score: Score; aspects: Aspects } | null>();
-  /** The score offered by turning past this one's end: turning that way again while it is offered opens it. */
-  private offered: Offer | null = null;
 
   constructor(private host: PagerHost, private screen: Screen, private desk: ToolDesk) {}
 
@@ -329,10 +324,7 @@ export class Pager {
     // A continuous setlist is one item to turn through: nothing past its ends.
     const place = this.run ? { k: 0, items: 1, screen, screens } : { k: this.index, items: this.items.length, screen, screens };
     const t = turnFrom(place, dir, this.host.reading.what.kind);
-    if (t.to !== 'score') {
-      this.offered = null;
-      this.desk.deselect();
-    }
+    if (t.to !== 'score') this.desk.deselect();
     if (t.to === 'screen') {
       this.first = starts[t.screen];
       this.host.changed();
@@ -342,26 +334,17 @@ export class Pager {
       this.host.changed();
       void this.goTo(t.k, t.at, true);
     } else if (t.to === 'score') {
-      this.offerScore(t.dir);
+      this.toNextScore(t.dir);
     }
   }
 
-  /**
-   * Past a score's end (or before its start), in its own reader: offer the library's next score (or
-   * the one before), and open it when turned that way again while the offer shows.
-   */
-  private offerScore(dir: 1 | -1) {
+  /** Past a score's end (or before its start), in its own reader: on into the library's next score (or the one before). */
+  private toNextScore(dir: 1 | -1) {
     const { host } = this;
     const here = host.library.findIndex((o) => o.id === this.items[0].scoreId);
     const o = here < 0 ? undefined : host.library[here + dir];
-    const { open, offered } = offerScore(this.offered, dir, o?.id, Date.now(), OFFER_MS);
-    this.offered = offered;
     if (!o) host.say(dir > 0 ? 'This is the last score.' : 'This is the first score.');
-    else if (!open) host.say(`Tap again for “${titleOf(o.path)}”`);
-    else {
-      host.hideToast();
-      void this.turnToScore(o, dir);
-    }
+    else void this.turnToScore(o, dir);
   }
 
   /** Read score `o` instead: from its start going forward, from its last screen going back. */

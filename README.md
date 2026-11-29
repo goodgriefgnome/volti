@@ -85,8 +85,8 @@ Live at **https://goodgriefgnome.github.io/volti/**. Open it in Chrome on the ta
   the next page and the left side for the previous one; tap the middle to show the toolbar. While
   the toolbar shows, the shaded bands at the sides turn the page. The back arrow at the top left, there with the toolbar hidden too, goes
   back to the library. Page-turn pedals that send arrow or Page Up/Down keys work too.
-- In a score (not a setlist), turning on past its end says which score comes next in the library;
-  turning on again opens it. The same back, from a score's start, opens the one before at its end.
+- In a score (not a setlist), turning on past its end opens the next score in the library, from its
+  first screen. The same back, from a score's start, opens the one before at its last screen.
 - The **⋯** at the right of the reader's toolbar has what the library's **⋯** menu has for what
   is read: for a score, a named excerpt or a setlist. (Adding scores to a setlist and moving,
   changing and removing its entries are in the title menu, below, as are adding, changing and

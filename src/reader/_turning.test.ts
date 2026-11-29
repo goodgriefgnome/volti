@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { offerScore, turnFrom, type Place } from './_turning';
+import { turnFrom, type Place } from './_turning';
 
 /** Screen `screen` of `screens` of item k of `items`. */
 const at = (screen: number, screens: number, k = 0, items = 1): Place => ({ k, items, screen, screens });
@@ -39,21 +39,5 @@ describe('turning in a setlist', () => {
   it('goes nowhere past its last entry or before its first', () => {
     expect(turnFrom(at(2, 3, 2, 3), 1, 'setlist')).toEqual({ to: 'none' });
     expect(turnFrom(at(0, 3, 0, 3), -1, 'setlist')).toEqual({ to: 'none' });
-  });
-});
-
-describe('offerScore', () => {
-  it('offers the next score first, and opens it when turned the same way again while offered', () => {
-    const first = offerScore(null, 1, 'b', 1000, 3500);
-    expect(first).toEqual({ open: false, offered: { dir: 1, id: 'b', until: 4500 } });
-    expect(offerScore(first.offered, 1, 'b', 2000, 3500)).toEqual({ open: true, offered: null });
-  });
-  it('offers again once the offer has run out, or for the other way', () => {
-    const { offered } = offerScore(null, 1, 'b', 1000, 3500);
-    expect(offerScore(offered, 1, 'b', 5000, 3500).open).toBe(false);
-    expect(offerScore(offered, -1, 'a', 2000, 3500)).toEqual({ open: false, offered: { dir: -1, id: 'a', until: 5500 } });
-  });
-  it('offers nothing at the end of the library', () => {
-    expect(offerScore(null, 1, undefined, 1000, 3500)).toEqual({ open: false, offered: null });
   });
 });
