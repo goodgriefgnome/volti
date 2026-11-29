@@ -1,16 +1,17 @@
-// An item's frames laid end to end as a strip, each at its fitted size, and the screens onto it:
-// which frames a screen starting at a frame shows whole, the part after them, where each goes on
-// the stage, the list of screens for an Advance, and where landing on a frame goes. Pure maths: the
+// An item's frames laid end to end as a strip, laid out on a stage (`StripLayout`), each at its
+// fitted size, and the screens onto it: which frames a screen starting at a frame shows whole, the
+// part after them, where each goes on the stage, the list of screens for an Advance, and where
+// landing on a frame goes. Pure maths: the
 // reader puts boxes where this says (reader/_screen.ts).
 
 import type { Frame } from '../scores/frames';
 import type { Advance } from '../settings/turning';
 import { GAP, _placeFrames, type ScreenBox } from './layout';
 
-/** A frame on the strip, in device pixels: where it starts along, its length along, its size across and where it sits across. */
+/** A frame on the strip layout, in device pixels: where it starts along, its length along, its size across and where it sits across. */
 export interface StripFrame { at: number; len: number; size: number; off: number }
 
-export interface Strip {
+export interface StripLayout {
   /** 'x' on a landscape stage (wider than tall), 'y' on a portrait one. */
   along: 'x' | 'y';
   /** The stage's length along, in device pixels. */
@@ -43,7 +44,7 @@ export function _fitted(aspect: number, W: number, H: number, gap: number, small
  * CSS pixel. `count` is the number of frames the item has, which caps a frame's share: more than
  * these, where they are some of a continuous setlist's.
  */
-export function layStrip(aspects: readonly number[], W: number, H: number, scale: number, smallest: number, count = aspects.length): Strip {
+export function layStrip(aspects: readonly number[], W: number, H: number, scale: number, smallest: number, count = aspects.length): StripLayout {
   const Wd = Math.round(W * scale), Hd = Math.round(H * scale), gap = Math.round(GAP * scale);
   const along = Wd > Hd ? 'x' : 'y';
   const length = along === 'x' ? Wd : Hd, across = along === 'x' ? Hd : Wd;
@@ -73,7 +74,7 @@ export interface StripScreen {
 }
 
 /** The screen starting at frame `first`. */
-export function stripScreen(s: Strip, first: number): StripScreen {
+export function stripScreen(s: StripLayout, first: number): StripScreen {
   const { frames } = s;
   const start = frames[first]?.at ?? 0, end = start + s.length;
   const whole: number[] = [];
@@ -96,7 +97,7 @@ export function stripScreen(s: Strip, first: number): StripScreen {
 }
 
 /** The first frame of each screen in the list, in order (spec, "The list of screens"). */
-export function screenStarts(s: Strip, advance: Advance): number[] {
+export function screenStarts(s: StripLayout, advance: Advance): number[] {
   const n = s.frames.length;
   if (!n || s.centred !== null) return [0];
   const starts: number[] = [];
@@ -117,7 +118,7 @@ export function landingIndex(starts: readonly number[], frame: number): number {
 }
 
 /** How far the strip moves, in CSS pixels along, from the screen starting at frame `a` to the one at `b`. */
-export function stripDistance(s: Strip, a: number, b: number): number {
+export function stripDistance(s: StripLayout, a: number, b: number): number {
   return ((s.frames[b]?.at ?? 0) - (s.frames[a]?.at ?? 0)) / s.scale;
 }
 

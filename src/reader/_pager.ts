@@ -5,7 +5,7 @@
 import { ends } from '../scores/excerpts';
 import { titleOf } from '../originals/path-utils';
 import type { SourceFile } from '../originals/types';
-import { layStrip, landingIndex, screenStarts, type Strip } from '../render/strip';
+import { layStrip, landingIndex, screenStarts, type StripLayout } from '../render/strip';
 import { frameOf, pack, placeholder, type Frame } from '../scores/frames';
 import { knownAspects } from '../originals/read/original';
 import { loadSavedScore } from '../scores/store';
@@ -92,7 +92,7 @@ export class Pager {
   get current(): OpenScore | undefined { return this.host.scores.get(this.items[this.k].scoreId); }
 
   /** The strip of the item's frames (or of `frames`) on the stage as it is now. */
-  strip(frames: Frame[] = this.list): Strip {
+  strip(frames: Frame[] = this.list): StripLayout {
     return layStrip(frames.map((f) => f.aspect), this.host.stage.clientWidth, this.host.stage.clientHeight, dpr(), smallestScale());
   }
 

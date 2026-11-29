@@ -19,7 +19,7 @@ import type { DrawPage, Item, OpenScore } from './_open-scores';
 import { blankBox, type Unread } from './_setlist';
 import { drawSlot, drawSlotInk, placeBoxes, placeSlots, type FrameSlot } from './_slots';
 import type { StageZoom } from './_stage-zoom';
-import type { Strip, StripScreen } from '../render/strip';
+import type { StripLayout, StripScreen } from '../render/strip';
 
 export interface ScreenHost {
   stage: HTMLElement;
@@ -50,7 +50,7 @@ export interface ScreenHost {
   /** The first frame on the screen, brought within the item's frames. */
   setFrame(f: number): void;
   /** The strip of the item's frames (or of `frames`) on the stage. */
-  strip(frames?: Frame[]): Strip;
+  strip(frames?: Frame[]): StripLayout;
   /** The first frames of the screens before and after this one in the item's list, those there are. */
   neighbours(): number[];
   /** An item is opening: nothing is shown until it has. */
