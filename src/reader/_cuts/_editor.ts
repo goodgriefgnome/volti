@@ -5,7 +5,7 @@
 import type { Hatches } from '../../render/draw';
 import { edgeRange, release, setEdge, setPad, tidy } from '../../scores/edits';
 import { freeze, roomBefore, type Frame } from '../../scores/frames';
-import { passOf, type Cut, type State } from '../../scores/model';
+import { passOf, type Aspects, type Cut, type Score, type State } from '../../scores/model';
 import { closeOverlay, overlayOpen } from '../../ui/overlay';
 import { el } from '../../ui/dom';
 import type { FrameSlot } from '../_slots';
@@ -52,14 +52,18 @@ export class CutEditor {
 
   /* ---------- the tabs and shading over each frame ---------- */
 
-  decorate(slots: FrameSlot[], frames: Frame[], dragging = false) {
+  /**
+   * Tabs and shading over each of `slots`' frames. `of(k)` gives what an item has: its frames,
+   * its state and aspects, and whether it is the one being worked on (the only one a drag is in).
+   */
+  decorate(slots: FrameSlot[], of: (k: number) => { frames: Frame[]; state: State; aspects: Aspects; working: boolean }, dragging = false) {
     for (const s of slots) { s.ui?.remove(); s.ui = undefined; }
     if (!this.enabled) return;
     const d = this.drag;
-    const cuts = (d?.current ?? this.host.state()).score.cuts;
-    const now = new Map(cuts.map((c) => [c.id, c]));
-    const aspects = this.host.aspects();
     for (const slot of slots) {
+      const { frames, state, aspects, working } = of(slot.k);
+      const cuts = (working && d?.current ? d.current : state).score.cuts;
+      const now = new Map(cuts.map((c) => [c.id, c]));
       const f = frames[slot.index];
       if (!f?.items.length) continue;
       const w = slot.w, ui = el('div', 'cuts-ui');
@@ -77,7 +81,7 @@ export class CutEditor {
         // While dragging, the cut is drawn with all the music it had or has; its tabs sit at its edges now.
         const c = now.get(p.cut.id) ?? p.cut, a = aspects[c.page];
         const y = (v: number) => p.top + (v - p.cut.y0) * a;
-        ui.append(this.tab(c, 'top', at(y(c.y0))), this.tab(c, 'bottom', at(y(c.y1))));
+        ui.append(this.tab(slot.k, state.score, c, 'top', at(y(c.y0))), this.tab(slot.k, state.score, c, 'bottom', at(y(c.y1))));
       }
 
       const first = f.items[0], c = now.get(first.cut.id) ?? first.cut;
@@ -86,19 +90,18 @@ export class CutEditor {
         line.style.top = at(first.top);
         ui.append(line);
       }
-      ui.append(this.tab(c, 'pad', at(first.top)));
+      ui.append(this.tab(slot.k, state.score, c, 'pad', at(first.top)));
       slot.box.append(ui);
       slot.ui = ui;
     }
   }
 
-  private tab(c: Cut, kind: Edge | 'pad', top: string): HTMLElement {
+  private tab(k: number, score: Score, c: Cut, kind: Edge | 'pad', top: string): HTMLElement {
     const b = el('button', `tab ${kind}`);
     b.type = 'button';
     b.dataset.cut = c.id;
     b.dataset.edge = kind;
     b.style.top = top;
-    const score = this.host.state().score;
     b.setAttribute('aria-label', kind === 'pad' ? 'Space above the music' : `${kind === 'top' ? 'Top' : 'Bottom'} of this cut (${pageLabel(c, score)})`);
     // While Cuts is on, the top tab says which pass the cut plays, when its page has more than one.
     if (kind === 'top' && passShown(c, score)) b.append(el('span', 'tab-pass', `Pass ${passOf(c)}`));
@@ -108,6 +111,7 @@ export class CutEditor {
     b.addEventListener('click', (e) => {
       if (e.detail !== 0) return;
       const r = b.getBoundingClientRect();
+      this.host.work(k);
       tabMenu(this.host, c.id, kind, r.left, r.bottom);
     });
     return b;

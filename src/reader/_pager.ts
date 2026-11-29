@@ -6,13 +6,16 @@ import { ends } from '../scores/excerpts';
 import { titleOf } from '../originals/path-utils';
 import type { SourceFile } from '../originals/types';
 import { layStrip, landingIndex, screenStarts, type Strip } from '../render/strip';
-import { frameOf, pack, type Frame } from '../scores/frames';
+import { frameOf, pack, placeholder, type Frame } from '../scores/frames';
+import { knownAspects } from '../originals/read/original';
+import { loadSavedScore } from '../scores/store';
+import type { Aspects, Score } from '../scores/model';
 import { advance, smallestScale } from '../settings/turning';
 import { loadScore } from '../scores/store';
-import type { State } from '../scores/model';
 import { dpr } from '../ui/dom';
 import { failed, failedOnce } from '../ui/failure';
 import { afterEdit, relistTarget } from './_landing';
+import { locate, runOf, stripIndex, type Run } from './_run';
 import type { LastRead } from './_last-read';
 import { openPages, type Item, type OpenScore, type OpenScores } from './_open-scores';
 import { setlistItems, type Reading } from './_reading';
@@ -41,6 +44,8 @@ export interface PagerHost {
   changed(): void;
   /** Back to the library. */
   leave(): void;
+  /** Reading a setlist whose setlist is continuous: every entry's frames on one strip. */
+  continuous(): boolean;
 }
 
 export class Pager {
@@ -49,6 +54,12 @@ export class Pager {
   private list: Frame[] = [];
   private goSeq = 0;
   private opening = false;
+  /** A continuous setlist: where each item's frames lie on the strip, and each item's frames; else none. */
+  private run: Run | null = null;
+  private perItem: Frame[][] = [];
+  /** Saved scores and aspects of items not open, to lay their frames out; null when there are none. */
+  private workAt: { k: number; first: number } | null = null;
+  private known = new Map<string, { score: Score; aspects: Aspects } | null>();
   /** The score offered by turning past this one's end: turning that way again while it is offered opens it. */
   private offered: Offer | null = null;
 
@@ -56,10 +67,10 @@ export class Pager {
 
   get items(): Item[] { return this.host.reading.items; }
 
-  /** The item being read. */
-  get k(): number { return this.index; }
+  /** The item being read: by score, the item; continuous, the item of the screen's first frame (the current entry). */
+  get k(): number { return this.run ? locate(this.run, this.first).k : this.index; }
 
-  /** The current item's frames. */
+  /** The strip's frames: the current item's, or, continuous, every item's end to end. */
   get frames(): Frame[] { return this.list; }
 
   /** The first frame on the screen, among the current item's. */
@@ -69,8 +80,22 @@ export class Pager {
   /** An item is opening: nothing is shown until it has, and turning does nothing. */
   get loading(): boolean { return this.opening; }
 
+  /**
+   * The item writing and cutting work on, a frame's own score: by score the item read; continuous
+   * the current entry, until a pointer goes down on a frame of another entry (`setWork`), and
+   * only while the screen stays where it is.
+   */
+  get work(): number { return this.run && this.workAt && this.workAt.first === this.first ? this.workAt.k : this.k; }
+
+  setWork(k: number) {
+    if (this.run) this.workAt = { k, first: this.first };
+  }
+
+  /** The working item's score, once open. */
+  get working(): OpenScore | undefined { return this.host.scores.get(this.items[this.work].scoreId); }
+
   /** The current item's score, once open; undefined while it opens or when it can't be. */
-  get current(): OpenScore | undefined { return this.host.scores.get(this.items[this.index].scoreId); }
+  get current(): OpenScore | undefined { return this.host.scores.get(this.items[this.k].scoreId); }
 
   /** The strip of the item's frames (or of `frames`) on the stage as it is now. */
   strip(frames: Frame[] = this.list): Strip {
@@ -99,23 +124,100 @@ export class Pager {
     return cur ? pack(this.host.reading.playedCuts(k, cur.state.score.cuts), cur.aspects) : [];
   }
 
+  /** Item k's own frames: by score the strip's, continuous the ones of its part of the strip. */
+  itemFrames(k: number): Frame[] { return this.run ? this.perItem[k] ?? [] : this.list; }
+
+  /** Frame `i` of the strip: its item and its frame within the item. */
+  locate(i: number): { k: number; f: number } { return this.run ? locate(this.run, i) : { k: this.index, f: i }; }
+
+  /** Item k's frames: from its open score; else from its saved record and known aspects; else one placeholder frame. */
+  private knownFrames(k: number): Frame[] {
+    const it = this.items[k];
+    if (it.missing || it.needsAccess) return [placeholder()];
+    const open = this.host.scores.get(it.scoreId);
+    const saved = open ?? this.known.get(it.scoreId);
+    const score = open ? open.state.score : saved && 'score' in saved ? saved.score : undefined;
+    const aspects = open ? open.aspects : saved && 'aspects' in saved ? saved.aspects : undefined;
+    if (!score || !aspects) return [placeholder()];
+    const frames = pack(this.host.reading.playedCuts(k, score.cuts), aspects);
+    return frames.length ? frames : [placeholder()];
+  }
+
+  /** Continuous: load what lets the items not open be laid out (saved scores and aspects), once each. */
+  private async loadKnown() {
+    const { host } = this;
+    await Promise.all(this.items.map(async (it) => {
+      if (it.missing || it.needsAccess || host.scores.get(it.scoreId) || this.known.has(it.scoreId)) return;
+      const [score, aspects] = await Promise.all([loadSavedScore(it.scoreId).catch(() => undefined), knownAspects(it.scoreId).catch(() => undefined)]);
+      this.known.set(it.scoreId, score && aspects ? { score, aspects } : null);
+    }));
+  }
+
+  /** Continuous: the strip again, every item's frames end to end. */
+  private lay() {
+    this.perItem = this.items.map((_, k) => this.knownFrames(k));
+    this.run = runOf(this.perItem.map((f) => f.length));
+    this.list = this.perItem.flat();
+  }
+
+  /** What the strip holds, to see whether laying it again changed it. */
+  private signature(): string {
+    return this.list.map((f) => `${f.aspect}:${f.items.length}`).join(',');
+  }
+
+  /** A score opened ahead: continuous, lay the strip again, and when it changed, show it where it was. */
+  scoreOpened() {
+    if (!this.run || this.opening) return;
+    const before = this.signature(), at = locate(this.run, this.first);
+    this.lay();
+    if (this.signature() === before) return;
+    this.first = stripIndex(this.run, at.k, Math.min(at.f, this.perItem[at.k].length - 1));
+    this.host.changed();
+    void this.screen.show({ place: 'keep' });
+  }
+
   /** Go to item k: its first or last screen, or the screen holding a cut; `turned` as Screen.show says. */
   async goTo(k: number, at?: string | 'first' | 'last', turned = false) {
     const { host } = this;
     const seq = ++this.goSeq;
     this.opening = true;
     this.desk.deselect();
-    if (k !== this.index) { host.dismissEditor(); host.info('Opening…'); }
+    if (k !== this.k) { host.dismissEditor(); host.info('Opening…'); }
     await host.scores.ensure(k, true);
+    if (host.continuous()) await this.loadKnown();
     if (seq !== this.goSeq || host.scores.closed) return;
     this.opening = false;
-    this.index = k;
-    this.list = this.framesFor(k);
-    const f = at === 'last' ? this.starts(this.list).slice(-1)[0] : at && at !== 'first' ? frameOf(this.list, at) : 0;
-    this.first = Math.max(0, f);
+    if (host.continuous()) {
+      this.lay();
+      const own = this.perItem[k];
+      const f = at === 'last' ? own.length - 1 : at && at !== 'first' ? frameOf(own, at) : 0;
+      this.first = stripIndex(this.run!, k, Math.max(0, f));
+    } else {
+      this.run = null;
+      this.perItem = [];
+      this.index = k;
+      this.list = this.framesFor(k);
+      const f = at === 'last' ? this.starts(this.list).slice(-1)[0] : at && at !== 'first' ? frameOf(this.list, at) : 0;
+      this.first = Math.max(0, f);
+    }
     host.changed();
     await this.screen.show({ turned });
-    host.scores.keepNear(this.index);
+    this.keepNear();
+  }
+
+  /** Keep the scores near the screen open, and open the ones next to it ahead: continuous, those with a frame on this screen or the ones before and after it, and the entries either side. */
+  private keepNear() {
+    const { host } = this, k = this.k;
+    if (!this.run) { host.scores.keepNear([k - 1, k, k + 1], [k + 1]); return; }
+    const run = this.run, starts = this.starts();
+    const at = landingIndex(starts, this.first);
+    // From the screen before's first frame to the last frame of the screen after (and its part).
+    const from = starts[Math.max(0, at - 1)];
+    const last = Math.min(this.list.length - 1, at + 2 < starts.length ? starts[at + 2] : this.list.length - 1);
+    const near = new Set<number>([k - 1, k, k + 1]);
+    for (let i = from; i <= last; i++) near.add(locate(run, i).k);
+    const ks = [...near].filter((i) => i >= 0 && i < this.items.length);
+    host.scores.keepNear(ks, ks);
   }
 
   /**
@@ -123,20 +225,31 @@ export class Pager {
    * when it's gone, the entry now at `at` (or the last); with none left, back to the library.
    * Done when the entry is on its way to the screen.
    */
-  relisted(entryId?: string, at = this.index): Promise<void> {
+  relisted(entryId?: string, at = this.k): Promise<void> {
     const { host } = this;
     const s = host.reading.setlist;
     if (!s?.entries.length) { host.leave(); return Promise.resolve(); }
     const titles = Object.fromEntries(this.items.map((it) => [it.scoreId, it.title]));
-    const was = this.items[this.index]?.entryId;
+    const was = this.items[this.k]?.entryId;
+    const own = this.run ? locate(this.run, this.first).f : 0;
     host.reading.relist(setlistItems(s, new Map(host.library.map((o) => [o.id, o])), titles));
     const { k, same } = relistTarget(this.items, entryId, was, at);
+    if (same && this.run) {
+      // Still reading the same entry, only somewhere else in the setlist: the strip again, at its frame.
+      return this.loadKnown().then(() => {
+        this.lay();
+        this.first = stripIndex(this.run!, k, Math.min(own, this.perItem[k].length - 1));
+        host.changed();
+        void this.screen.show({ place: 'keep' });
+        this.keepNear();
+      });
+    }
     if (same) {
       // Still reading the same entry, only somewhere else in the setlist.
       this.index = k;
       host.changed();
       void this.screen.show({ place: 'keep' });
-      host.scores.keepNear(k);
+      this.keepNear();
       return Promise.resolve();
     }
     return this.goTo(k, 'first');
@@ -144,28 +257,55 @@ export class Pager {
 
   /** The current item's frames again, from its state now, with nothing redrawn: the eraser's sweep ended. */
   refreshFrames() {
-    this.list = this.framesFor(this.index);
+    if (this.run) this.lay();
+    else this.list = this.framesFor(this.index);
   }
 
   /** What the current item plays changed: show it from its start. */
   replay() {
-    this.list = this.framesFor(this.index);
-    this.first = 0;
+    if (this.run) {
+      const k = this.k;
+      this.lay();
+      this.first = stripIndex(this.run!, k, 0);
+    } else {
+      this.list = this.framesFor(this.index);
+      this.first = 0;
+    }
     void this.screen.show();
   }
 
   /** The current score's state changed (already set): reflow, and show the frame holding `focus`. */
-  relayout(s: State, focus?: string) {
+  relayout(focus?: string) {
+    if (this.run) { this.relayoutRun(focus); return; }
     const before = this.list.flatMap((f) => f.items.map((p) => p.cut));
     this.list = this.framesFor(this.index);
     const after = afterEdit(before, this.list, this.first, this.screen.last, focus);
     if (after.kind === 'redraw') {
-      this.screen.reframe(this.list, s);
+      this.screen.reframe(() => this.list);
       this.host.decorate();
       this.desk.refreshSelection();
       return;
     }
     this.first = after.frame;
+    void this.screen.show({ place: after.place });
+  }
+
+  /** `relayout`, continuous: the edit is in the current entry's score, so `afterEdit` works on its frames, the screen's first and last converted into them. */
+  private relayoutRun(focus?: string) {
+    const w = this.work, old = this.run!;
+    const before = this.perItem[w].flatMap((f) => f.items.map((p) => p.cut));
+    const first = locate(old, this.first), last = locate(old, this.screen.last);
+    const into = (at: { k: number; f: number }, n: number) => (at.k < w ? 0 : at.k > w ? n - 1 : Math.min(at.f, n - 1));
+    this.lay();
+    const own = this.perItem[w];
+    const after = afterEdit(before, own, into(first, own.length), into(last, own.length), focus);
+    if (after.kind === 'redraw') {
+      this.screen.reframe((k) => this.perItem[k]);
+      this.host.decorate();
+      this.desk.refreshSelection();
+      return;
+    }
+    this.first = stripIndex(this.run!, w, after.frame);
     void this.screen.show({ place: after.place });
   }
 
@@ -175,7 +315,7 @@ export class Pager {
    */
   saveSpot(cut: string | undefined) {
     if (!cut) return;
-    const what = this.host.reading.what, item = this.items[this.index];
+    const what = this.host.reading.what, item = this.items[this.k];
     const save = (last: LastRead) => void saveLastRead(last).catch((e) => failedOnce('save where this was read', e));
     if (what.kind === 'setlist') {
       if (item.entryId) save({ kind: 'setlist', id: what.id, entry: item.entryId, cut });
@@ -186,7 +326,9 @@ export class Pager {
   turn(dir: 1 | -1) {
     if (this.opening) return;
     const starts = this.starts();
-    const place = { k: this.index, items: this.items.length, screen: landingIndex(starts, this.first), screens: starts.length };
+    const screen = landingIndex(starts, this.first), screens = starts.length;
+    // A continuous setlist is one item to turn through: nothing past its ends.
+    const place = this.run ? { k: 0, items: 1, screen, screens } : { k: this.index, items: this.items.length, screen, screens };
     const t = turnFrom(place, dir, this.host.reading.what.kind);
     if (t.to !== 'score') {
       this.offered = null;
@@ -195,7 +337,8 @@ export class Pager {
     if (t.to === 'screen') {
       this.first = starts[t.screen];
       this.host.changed();
-      void this.screen.show({ turned: true, slide: dir });
+      // Continuous, a turn may bring other entries near: keep their scores open, and open them ahead.
+      void this.screen.show({ turned: true, slide: dir }).then(() => { if (this.run) this.keepNear(); });
     } else if (t.to === 'item') {
       this.host.changed();
       void this.goTo(t.k, t.at, true);

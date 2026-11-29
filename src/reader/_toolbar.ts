@@ -13,6 +13,8 @@ const UNDO = 'M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3';
 const REDO = 'M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3';
 /** Two pages side by side, with an arrow from the left one to the right one. */
 const PAGES = 'M3 6h7v12H3zM14 6h7v12h-7zM10.5 12h3M12.5 10.5L14 12l-1.5 1.5';
+/** Two pages end to end, joined: the setlist read as one score. */
+const JOINED = 'M2 6h9v12H2zM13 6h9v12h-9zM11 12h2';
 
 /** The solid triangle in a page-turn band, pointing the way the band turns. */
 export function turnIcon(dir: 'prev' | 'next'): SVGSVGElement {
@@ -41,6 +43,8 @@ export interface ToolbarActions {
   toggleCuts(): void;
   /** Switch between advancing a page and a screen. */
   advance(): void;
+  /** Switch a setlist between being read by score and as one score. */
+  continuous(): void;
 }
 
 /** What the toolbar shows. */
@@ -54,6 +58,8 @@ export interface ToolbarView {
   canRedo: boolean;
   /** What a turn advances by. */
   advance: Advance;
+  /** Reading a setlist: whether it is read as one score; undefined when not reading a setlist, and the button is hidden. */
+  continuous?: boolean;
 }
 
 export class Toolbar {
@@ -102,11 +108,15 @@ export class Toolbar {
     cuts.append(icon(SCISSORS), el('span', 'label', 'Cuts'));
     const advance = this.button('advance', '', act.advance, 'advance-button');
     advance.append(icon(PAGES), this.advanceLabel);
+    const joined = this.button('continuous', '', act.continuous, 'continuous-button');
+    joined.append(icon(JOINED));
+    joined.title = 'Play as one score';
+    joined.setAttribute('aria-label', 'Play as one score');
     const rule = () => { const r = el('span', 'rule'); r.setAttribute('aria-hidden', 'true'); return r; };
     const group = el('div', 'group tools');
     group.append(
       ...TOOLBAR.flatMap((g, i) => [...(i ? [rule()] : []), ...g.map(toolButton)]), rule(),
-      cuts, advance, rule(),
+      cuts, advance, joined, rule(),
       iconButton('undo', UNDO, 'Undo', act.undo), iconButton('redo', REDO, 'Redo', act.redo),
     );
 
@@ -186,6 +196,8 @@ export class Toolbar {
     this.advanceLabel.textContent = word === 'page' ? 'Page' : 'Screen';
     this.buttons.advance.title = `Advance a ${word}`;
     this.buttons.advance.setAttribute('aria-label', `Advance a ${word}`);
+    this.buttons.continuous.hidden = v.continuous === undefined;
+    this.buttons.continuous.setAttribute('aria-pressed', String(!!v.continuous));
     this.buttons.undo.disabled = !v.canUndo;
     this.buttons.redo.disabled = !v.canRedo;
   }

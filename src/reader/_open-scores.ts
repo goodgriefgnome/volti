@@ -96,6 +96,8 @@ export class OpenScores {
   private opening = new Map<string, Promise<OpenScore | null>>();
   /** The reader has closed: an original that finishes opening now is closed again. */
   closed = false;
+  /** Called when a score finishes opening. */
+  onOpened?: (scoreId: string) => void;
 
   constructor(private items: readonly Item[], first: OpenScore | null) {
     if (first) this.scores.set(first.id, first);
@@ -149,6 +151,7 @@ export class OpenScores {
       const { state } = await loadScore(it.scoreId, aspects);
       const s: OpenScore = { id: it.scoreId, original, aspects, state, draw, drawProgressive, readable, close };
       this.scores.set(s.id, s);
+      this.onOpened?.(s.id);
       return s;
     } catch (e) {
       close?.();
@@ -162,13 +165,13 @@ export class OpenScores {
     for (const s of this.scores.values()) drop(s);
   }
 
-  /** Open the score after item k ahead of time, and close the originals of scores further away. */
-  keepNear(k: number) {
-    const near = new Set([k - 1, k, k + 1].map((i) => this.items[i]?.scoreId));
+  /** Keep the scores of the items `keep`, open those of `ahead` ahead of time, and close the originals of scores further away. */
+  keepNear(keep: readonly number[], ahead: readonly number[]) {
+    const near = new Set(keep.map((i) => this.items[i]?.scoreId));
     for (const s of this.scores.values()) {
       if (!near.has(s.id)) drop(s);
     }
-    if (k + 1 < this.items.length) void this.ensure(k + 1);
+    for (const i of ahead) if (i >= 0 && i < this.items.length) void this.ensure(i);
   }
 
   destroy() {

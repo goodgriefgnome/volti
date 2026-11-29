@@ -6,7 +6,7 @@ import { type Excerpt, ends, excerptName, followEdit, followExcerpts, excerptCut
 import { titleOf } from '../originals/path-utils';
 import { type SourceFile } from '../originals/types';
 import type { Aspects, Cut, Score, State } from '../scores/model';
-import { addEntries, followScore, setEntryExcerpt, withSetlist, type Entry, type Setlist } from '../setlists/model';
+import { addEntries, followScore, setContinuous, setEntryExcerpt, withSetlist, type Entry, type Setlist } from '../setlists/model';
 import type { Item } from './_open-scores';
 
 /**
@@ -78,6 +78,12 @@ export class Reading {
     const entry = this.entry(k), setlist = this.setlist;
     if (entry && setlist) this.setlists = withSetlist(this.setlists, setEntryExcerpt(setlist, entry.id, excerpt));
     else this.what = { kind: 'excerpt', excerpt: ends(excerpt) };
+  }
+
+  /** In a setlist, read it as one score (`on`) or by score. */
+  setMode(on: boolean) {
+    const setlist = this.setlist;
+    if (setlist) this.setlists = withSetlist(this.setlists, setContinuous(setlist, on));
   }
 
   /** In a score's own reader: read the whole score, after an excerpt of it. */

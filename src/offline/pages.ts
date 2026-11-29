@@ -12,14 +12,15 @@ import { titleOf } from '../originals/path-utils';
 import { NoAccess, PasswordNotGiven, Unreachable, type Original, type SourceFile } from '../originals/types';
 import { pinPages } from '../page-cache/cache';
 import type { PinnedKey, PinnedPage } from '../page-cache/types';
-import { offlinePageWidths } from '../render/screen';
+import { setlistPageWidths } from '../render/screen';
+import type { Aspects, Cut } from '../scores/model';
 import { smallestScale } from '../settings/turning';
 import { loadScore } from '../scores/store';
 import { pack } from '../scores/frames';
 import type { Entry, Setlist } from '../setlists/model';
 import { dpr } from '../ui/dom';
 import { failedOnce } from '../ui/failure';
-import { offlineStatus, pageKey, type Blocked, type OfflineStatus } from './status';
+import { offlineStatus, pageKey, startingStatus, type Blocked, type LastRun, type OfflineStatus } from './status';
 
 /** How long to wait after a change, so a burst of them is worked out once. */
 const SETTLE_MS = 2000;
@@ -29,6 +30,9 @@ const HEARD_MS = 250;
 let timer: ReturnType<typeof setTimeout> | undefined;
 /** Stops the run before when a new one starts. */
 let running: AbortController | undefined;
+/** Each setlist's scores when a run last finished, and the statuses heard last since: what the next run shows as it starts. */
+let lastRun: { scores: LastRun['scores'] } | undefined;
+let lastHeard = new Map<string, OfflineStatus>();
 
 /**
  * Bring the pages kept offline up to date with these setlists, in the background: after a setlist
@@ -40,14 +44,21 @@ export function pinSetlistPages(originals: readonly SourceFile[], setlists: read
   clearTimeout(timer);
   running?.abort();
   const mine = running = new AbortController();
-  timer = setTimeout(() => void make(mine.signal, originals, setlists, heard).catch((e) => failedOnce('keep pages offline', e)), SETTLE_MS);
+  const tell = (s: Map<string, OfflineStatus>) => { lastHeard = s; heard(s); };
+  // A setlist given a score shows it saving at once, while the score downloads and its pages are worked out.
+  if (lastRun) tell(startingStatus(scoresBySetlist(setlists.filter((s) => !s.archived)), { scores: lastRun.scores, statuses: lastHeard }));
+  timer = setTimeout(() => void make(mine.signal, originals, setlists, tell).catch((e) => failedOnce('keep pages offline', e)), SETTLE_MS);
 }
+
+/** Each setlist's scores, by id. */
+const scoresBySetlist = (setlists: readonly Setlist[]) => new Map(setlists.map((s) => [s.id, [...new Set(s.entries.map((e) => e.scoreId))]]));
 
 async function make(signal: AbortSignal, originals: readonly SourceFile[], setlists: readonly Setlist[], heard: (s: Map<string, OfflineStatus>) => void) {
   const byId = new Map(originals.map((o) => [o.id, o]));
   const titles = await knownTitles();
   const live = setlists.filter((s) => !s.archived);
   const entries = live.flatMap((s) => s.entries);
+  const scoresOf = scoresBySetlist(live);
   // The originals of these scores are kept on the tablet for good, as their pages are (only a Drive folder keeps copies; a device folder has its files).
   await pinOriginals([...new Set(entries.map((e) => e.scoreId))]);
   // The screen's size, not the library's window: the reader fills the screen (status bar and address
@@ -57,6 +68,8 @@ async function make(signal: AbortSignal, originals: readonly SourceFile[], setli
   // Scores whose pages can't be worked out (never opened, and their PDF can't be now): their pages stay as they are.
   const unknown: string[] = [];
   const scores = new Map<string, PinnedPage[]>();
+  /** Each score's aspects and cuts, for those that can be worked out. */
+  const loaded = new Map<string, { aspects: Aspects; cuts: Cut[] }>();
   /** Why each score's pages may not be saved; a score that can be read but whose pages fail to draw is `missing`. */
   const blocked = new Map<string, { why: Blocked; title: string }>();
   /** The pages each entry plays. */
@@ -81,21 +94,33 @@ async function make(signal: AbortSignal, originals: readonly SourceFile[], setli
     }
     if (!aspects) { unknown.push(id); continue; }
     const { state } = await loadScore(id, aspects);
-    const widths = new Map<number, Set<number>>();
-    for (const e of entries.filter((e) => e.scoreId === id)) {
-      const keys: string[] = [];
-      for (const [p, ws] of offlinePageWidths(pack(excerptCuts(state.score.cuts, e), aspects), W, H, scale, smallestScale())) {
-        for (const w of ws) {
-          const pxWidth = Math.round(w * scale);
-          widths.set(p + 1, (widths.get(p + 1) ?? new Set()).add(pxWidth));
-          keys.push(pageKey(id, p + 1, pxWidth));
-        }
-      }
-      entryKeys.set(e, keys);
-    }
-    scores.set(id, [...widths].flatMap(([page, ws]) => [...ws].map((pxWidth) => ({ page, pxWidth, aspect: aspects![page - 1] }))));
+    loaded.set(id, { aspects, cuts: state.score.cuts });
   }
   if (signal.aborted) return;
+  // Each setlist's entries drawn at the widths its strip gives, in its mode; an entry in several setlists collects those of each.
+  const widths = new Map<string, Map<number, Set<number>>>();
+  for (const s of live) {
+    const frames = s.entries.map((e) => { const l = loaded.get(e.scoreId); return l ? pack(excerptCuts(l.cuts, e), l.aspects) : []; });
+    setlistPageWidths(frames, !!s.continuous, W, H, scale, smallestScale()).forEach((byPage, i) => {
+      const e = s.entries[i], keys: string[] = [];
+      if (!loaded.has(e.scoreId)) return;
+      const have = widths.get(e.scoreId) ?? new Map<number, Set<number>>();
+      for (const [p, ws] of byPage) {
+        for (const w of ws) {
+          const pxWidth = Math.round(w * scale);
+          have.set(p + 1, (have.get(p + 1) ?? new Set()).add(pxWidth));
+          keys.push(pageKey(e.scoreId, p + 1, pxWidth));
+        }
+      }
+      widths.set(e.scoreId, have);
+      entryKeys.set(e, keys);
+    });
+  }
+  for (const [id, byPage] of widths) {
+    const aspects = loaded.get(id)!.aspects;
+    scores.set(id, [...byPage].flatMap(([page, ws]) => [...ws].map((pxWidth) => ({ page, pxWidth, aspect: aspects[page - 1] }))));
+  }
+  for (const id of loaded.keys()) if (!scores.has(id)) scores.set(id, []);
 
   const needs = new Map(live.map((s) => [s.id, [...new Set(s.entries.flatMap((e) => entryKeys.get(e) ?? []))]]));
   const saved = new Set<string>();
@@ -145,5 +170,7 @@ async function make(signal: AbortSignal, originals: readonly SourceFile[], setli
     } finally { original.close(); }
   }
   clearTimeout(pending);
-  if (!signal.aborted) tell(true);
+  if (signal.aborted) return;
+  tell(true);
+  lastRun = { scores: new Map([...scoresOf].map(([id, ids]) => [id, new Set(ids)])) };
 }

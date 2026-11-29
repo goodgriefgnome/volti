@@ -2,11 +2,14 @@
 // questions about that layout (which frame holds a cut, the room left on one). Pure; drawing a
 // frame is render/draw.ts.
 
-import { _cutHeight, _EPS, type Aspects, type Cut } from './model';
+import { A4, _cutHeight, _EPS, type Aspects, type Cut } from './model';
 
 export interface Placed { cut: Cut; index: number; top: number; h: number }
 /** A frame: cuts stacked down it. `aspect` is its height / width: the shape of its first cut's page. */
 export interface Frame { items: Placed[]; fill: number; aspect: number }
+
+/** A frame standing for an item that can't be shown, or isn't known yet: one A4 page, nothing on it. */
+export const placeholder = (): Frame => ({ items: [], fill: 0, aspect: A4 });
 
 /** Pages whose aspects (height / width) are this far apart or less share frames: A4 and US Letter do. */
 export const _SHAPE_TOLERANCE = 0.1;

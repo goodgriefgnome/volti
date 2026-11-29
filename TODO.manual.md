@@ -147,6 +147,17 @@ DevTools (Application → IndexedDB → `volti-scores` → `kv`) to watch the re
     on a centred second row and Cuts is only its icon. At 700 px and wider, one row.
   - The side bands, their triangles, the hidden-toolbar back arrow and the cut tabs are all
     visible on the light stage.
+- **Adding to a setlist is instant** (Drive folder linked, scores never opened on this tablet):
+  - From a score's ⋯ menu, Add to “…”: the score shows in the setlist, with the toast, at once,
+    while it downloads.
+  - Add scores, several ticked, then Add: the dialog closes at once and they all show in the
+    setlist. Tapping Add several times quickly adds them once.
+  - Two ticked that both have passwords not known yet: both show in the setlist, then each password
+    is asked for in turn.
+  - The setlist's ring turns to an empty saving ring at once (tap it: "Getting its scores to save
+    for offline."), fills as the new score's pages are saved, then shows the tick. In airplane
+    mode afterwards, the score opens from the setlist: its PDF was kept on the tablet.
+  - The same from a setlist's reader (title menu › +).
 - **A PDF that opens without a password is marked checked by any read:** with a setlist holding a
   PDF not opened since PDFs stopped going through pdf-lib, restart Volti and wait for the setlists'
   pages to finish saving; then open that score from the library: it opens without the first-open
@@ -156,8 +167,9 @@ DevTools (Application → IndexedDB → `volti-scores` → `kv`) to watch the re
 - **Protected PDFs** (with a password, or encrypted without one):
   - No lock icon anywhere.
   - A PDF with a user password asks for it the first time it is opened, previewed in the incoming
-    screen, or added to a setlist (from a score's ⋯ menu or Add scores; Cancel leaves it out); a
-    wrong one asks again, saying so. Close and open it again, and after a restart: not asked.
+    screen, or added to a setlist (from a score's ⋯ menu or Add scores, just after it shows in the
+    setlist; Cancel leaves it in, and the setlists section says it needs its password); a wrong
+    one asks again, saying so. Close and open it again, and after a restart: not asked.
   - One encrypted with only an owner password (it opens in Chrome without one; it may only stop
     printing): no password is asked, and it shows.
   - Ones from Acrobat (often AES-128, even when they only stop printing) and ones with a password
@@ -605,3 +617,25 @@ DevTools (Application → IndexedDB → `volti-scores` → `kv`) to watch the re
     With reduce motion on, turns are instant; jumps (the title menu, the Advance button, rotating)
     never slide.
   - Offline: a setlist's pages are all saved again after changing the page scale.
+- **Continuous setlists** (a tablet in both orientations):
+  - A setlist reads by score exactly as before; its button (two pages joined, beside Page) is off.
+    A score or an excerpt read on its own has no such button.
+  - Turn it on: the reader stays on the page it showed. Pages run from score to score with no Next
+    box; the title, the score card and the page info follow the score whose page leads the screen,
+    and count only its pages.
+  - Advance Page and Screen both turn along the whole setlist, and back undoes forward across a
+    score's boundary; the last screen says "End of the setlist".
+  - Write with the pen, erase (a sweep is one undo step), select a symbol and cut, on a page of the
+    next score while it shares the screen: the change is in that score (open it alone to see); undo
+    and redo work across both. With a marking selected in one score, tap the other: the selection
+    goes.
+  - Turn Cuts on: both scores' frames have tabs; split a cut in the second score; the screen stays
+    where it was.
+  - Rotate, and change the smallest scale: the reader stays on the page it showed.
+  - Close and open the setlist: it resumes where it was, still continuous. Duplicate the setlist:
+    the copy is continuous. Switch it back: by score as before.
+  - A score needing a password in the middle: asked for when its page comes on the screen. A
+    missing score, and one whose folder needs access, each show as one page with their box, and
+    turns pass over it; Allow access shows it.
+  - Pages kept offline: with the folder unreachable, a continuous setlist's pages all show; they
+    are saved again after switching the mode.
