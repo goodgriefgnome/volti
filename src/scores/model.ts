@@ -74,11 +74,15 @@ export const _newCutId = () => crypto.randomUUID();
 
 export const _cutHeight = (c: Cut, aspects: Aspects) => (c.y1 - c.y0) * aspects[c.page];
 
-/** The score of an original opened the first time: every page once, in order. */
+/**
+ * The score of an original opened the first time: every page once, in order. Its cut ids come from
+ * its pages (`p0`, `p1`, …), so it is the same every time it is made, without saving anything. Cut
+ * ids need to be unique only within a score; the cuts made later by edits have random ones.
+ */
 export function newScore(id: string, aspects: Aspects): Score {
   return {
     id, key: '',
-    cuts: aspects.map((_, page) => ({ id: _newCutId(), page, y0: 0, y1: 1 })),
+    cuts: aspects.map((_, page) => ({ id: `p${page}`, page, y0: 0, y1: 1 })),
   };
 }
 
