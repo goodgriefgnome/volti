@@ -3,13 +3,13 @@
 
 import { excerptCuts } from '../scores/excerpts';
 import { pack, placeholder, type Frame } from '../scores/frames';
-import { newScore, type Aspects, type Cut, type Score } from '../scores/model';
+import { newScore, type Aspects, type Score } from '../scores/model';
 import type { Entry, Setlist } from './model';
 
 /** What is known of a score, to lay out what entries play of it. */
 export type Known =
-  /** Its cuts (open, or saved, or fresh from its page shapes) and its pages' shapes. */
-  | { kind: 'cuts'; cuts: readonly Cut[]; aspects: Aspects }
+  /** The score (open, or saved, or fresh from its page shapes) and its pages' shapes. */
+  | { kind: 'cuts'; score: Score; aspects: Aspects }
   /** Its file is gone and its shapes aren't known: one frame saying so. */
   | { kind: 'gone' }
   /** Its shapes have never been measured, but its file may be read later: no layout. */
@@ -17,19 +17,19 @@ export type Known =
 
 /**
  * What is known of score `id` from its saved record and the shapes of its pages. A saved score with
- * its shapes gives its cuts; shapes alone give the cuts it would open with (every page whole, the
+ * its shapes gives itself; shapes alone give the score it would open with (every page whole, the
  * same ids every time); otherwise it is gone when its file isn't there, and has no layout when it is.
  */
 export function knownFrom(id: string, saved: Score | undefined, aspects: Aspects | undefined, fileThere: boolean): Known {
-  if (saved && aspects) return { kind: 'cuts', cuts: saved.cuts, aspects };
-  if (aspects) return { kind: 'cuts', cuts: newScore(id, aspects).cuts, aspects };
+  if (saved && aspects) return { kind: 'cuts', score: saved, aspects };
+  if (aspects) return { kind: 'cuts', score: newScore(id, aspects), aspects };
   return fileThere ? { kind: 'none' } : { kind: 'gone' };
 }
 
 /** The frames entry `e` plays: its excerpt's cuts packed; one placeholder for 'gone' and 'none', and for an excerpt with no cuts. */
 export function entryFrames(e: Entry, known: Known): Frame[] {
   if (known.kind !== 'cuts') return [placeholder()];
-  const frames = pack(excerptCuts([...known.cuts], e), known.aspects);
+  const frames = pack(excerptCuts(known.score.cuts, e), known.aspects);
   return frames.length ? frames : [placeholder()];
 }
 

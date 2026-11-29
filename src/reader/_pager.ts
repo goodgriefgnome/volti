@@ -128,7 +128,7 @@ export class Pager {
     if (item?.needsAccess) return { kind: 'none' };
     if (item?.missing) return { kind: 'gone' };
     const open = this.host.scores.get(scoreId);
-    if (open) return { kind: 'cuts', cuts: open.state.score.cuts, aspects: open.aspects };
+    if (open) return { kind: 'cuts', score: open.state.score, aspects: open.aspects };
     return this.known.get(scoreId) ?? { kind: 'none' };
   }
 

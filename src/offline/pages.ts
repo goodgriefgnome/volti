@@ -13,7 +13,7 @@ import { pinPages } from '../page-cache/cache';
 import type { PinnedKey, PinnedPage } from '../page-cache/types';
 import { setlistPageWidths } from '../render/screen';
 import { entryFrames, readContinuously, type Known } from '../setlists/layout';
-import type { Aspects, Cut } from '../scores/model';
+import type { Aspects, Score } from '../scores/model';
 import { smallestScale } from '../settings/turning';
 import { loadScore } from '../scores/store';
 import type { Entry, Setlist } from '../setlists/model';
@@ -68,7 +68,7 @@ async function make(signal: AbortSignal, originals: readonly SourceFile[], setli
   const unknown: string[] = [];
   const scores = new Map<string, PinnedPage[]>();
   /** Each score's aspects and cuts, for those that can be worked out. */
-  const loaded = new Map<string, { aspects: Aspects; cuts: Cut[] }>();
+  const loaded = new Map<string, { aspects: Aspects; score: Score }>();
   /** Why each score's pages may not be saved; a score that can be read but whose pages fail to draw is `missing`. */
   const blocked = new Map<string, { why: Blocked; title: string }>();
   /** The pages each entry plays. */
@@ -93,12 +93,12 @@ async function make(signal: AbortSignal, originals: readonly SourceFile[], setli
     }
     if (!aspects) { unknown.push(id); continue; }
     const { state } = await loadScore(id, aspects);
-    loaded.set(id, { aspects, cuts: state.score.cuts });
+    loaded.set(id, { aspects, score: state.score });
   }
   // What each score's layout is known from: its cuts, or that its file is gone, or that it has no layout yet.
   const known = (id: string): Known => {
     const l = loaded.get(id);
-    return l ? { kind: 'cuts', cuts: l.cuts, aspects: l.aspects } : byId.has(id) ? { kind: 'none' } : { kind: 'gone' };
+    return l ? { kind: 'cuts', score: l.score, aspects: l.aspects } : byId.has(id) ? { kind: 'none' } : { kind: 'gone' };
   };
   if (signal.aborted) return;
   // Each setlist's entries drawn at the widths its strip gives, in its mode; an entry in several setlists collects those of each.
