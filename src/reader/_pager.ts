@@ -11,13 +11,12 @@ import { knownAspects } from '../originals/read/original';
 import { loadSavedScore } from '../scores/store';
 import type { Aspects, Score } from '../scores/model';
 import { advance, smallestScale } from '../settings/turning';
-import { loadScore } from '../scores/store';
 import { dpr } from '../ui/dom';
 import { failed, failedOnce } from '../ui/failure';
 import { afterEdit, relistTarget } from './_landing';
 import { locate, runOf, stripIndex, type Run } from './_run';
 import type { LastRead } from './_last-read';
-import { openPages, type Item, type OpenScore, type OpenScores } from './_open-scores';
+import { openScore, type Item, type OpenScore, type OpenScores } from './_open-scores';
 import { setlistItems, type Reading } from './_reading';
 import type { Screen } from './_screen';
 import { saveLastRead } from './_store';
@@ -373,15 +372,8 @@ export class Pager {
     host.info('Opening…');
     let open: OpenScore;
     try {
-      const { draw, drawProgressive, aspects, readable, close } = await openPages(o.id, o, true, true);
-      if (host.scores.closed) { close?.(); return; }
-      try {
-        const { state } = await loadScore(o.id, aspects);
-        open = { id: o.id, original: o, aspects, state, draw, drawProgressive, readable, close };
-      } catch (e) {
-        close?.();
-        throw e;
-      }
+      open = await openScore(o.id, o, true, true);
+      if (host.scores.closed) { open.close?.(); return; }
     } catch (e) {
       // Not opened (its password not given, say): stay where you were.
       this.opening = false;

@@ -90,6 +90,18 @@ export interface Item {
   needsAccess?: boolean;
 }
 
+/** A score opened: its pages to draw, and its state. The pages are closed again when its state can't be loaded. */
+export async function openScore(id: string, original: SourceFile | undefined, ask: boolean, askAccess = false): Promise<OpenScore> {
+  const { draw, drawProgressive, aspects, readable, close } = await openPages(id, original, ask, askAccess);
+  try {
+    const { state } = await loadScore(id, aspects);
+    return { id, original, aspects, state, draw, drawProgressive, readable, close };
+  } catch (e) {
+    close?.();
+    throw e;
+  }
+}
+
 /** The scores being read, each opened when first needed, with its original open only near the one being read. */
 export class OpenScores {
   private scores = new Map<string, OpenScore>();
@@ -139,6 +151,19 @@ export class OpenScores {
   }
 
   private async open(it: Item, original: SourceFile | undefined, ask: boolean): Promise<OpenScore> {
+    if (!this.scores.has(it.scoreId)) {
+      const s = await openScore(it.scoreId, original, ask);
+      if (this.closed) { s.close?.(); throw new Error('Closed'); }
+      const have = this.scores.get(it.scoreId);
+      if (have) {
+        drop(have); // opened by another meanwhile
+        have.draw = s.draw; have.drawProgressive = s.drawProgressive; have.readable = s.readable; have.close = s.close;
+        return have;
+      }
+      this.scores.set(s.id, s);
+      this.onOpened?.(s.id);
+      return s;
+    }
     const { draw, drawProgressive, aspects, readable, close } = await openPages(it.scoreId, original, ask);
     if (this.closed) { close?.(); throw new Error('Closed'); }
     try {

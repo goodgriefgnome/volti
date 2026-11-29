@@ -13,7 +13,6 @@ import { titleOf } from '../originals/path-utils';
 import { type Hatches } from '../render/draw';
 import { type Aspects, type NamedExcerpt, type State } from '../scores/model';
 import type { Frame } from '../scores/frames';
-import { loadScore } from '../scores/store';
 import { loadSetlists } from '../setlists/store';
 import { type Setlist } from '../setlists/model';
 import { closeOverlay } from '../ui/overlay';
@@ -29,7 +28,7 @@ import { CutEditor } from './_cuts/_editor';
 import { CloseUp } from './_close-up';
 import type { Gesture } from './_gestures';
 import { Input } from './_input';
-import { OpenScores, openPages, type DrawPage, type DrawProgressive, type Item, type OpenScore } from './_open-scores';
+import { OpenScores, openScore, type DrawPage, type DrawProgressive, type Item, type OpenScore } from './_open-scores';
 import { Reading, setlistItems, type ReadingKind } from './_reading';
 import { FolderAccess } from './_access';
 import { Changes } from './_changes';
@@ -62,10 +61,8 @@ export async function openReader(what: ToRead, onClose: () => void, fullscreen?:
   const setlists = await loadSetlists();
   if (what.kind !== 'setlist') {
     const { original } = what;
-    const { draw, drawProgressive, aspects, readable, close } = await openPages(original.id, original, true, true);
+    const first = await openScore(original.id, original, true, true);
     try {
-      const { state } = await loadScore(original.id, aspects);
-      const first: OpenScore = { id: original.id, original, aspects, state, draw, drawProgressive, readable, close };
       const item = { scoreId: original.id, title: titleOf(original.path), original };
       // Where it was last read, if that was this score or this excerpt of it.
       const last = await loadLastRead();
@@ -74,7 +71,7 @@ export async function openReader(what: ToRead, onClose: () => void, fullscreen?:
         new Reader([item], { kind: 'excerpt', excerpt }, setlists, first, 0, resumeAt(last, { kind: 'excerpt', id: original.id, ...excerpt })?.cut, onClose, [], fullscreen);
       } else new Reader([item], { kind: 'score' }, setlists, first, 0, resumeAt(last, { kind: 'excerpt', id: original.id })?.cut, onClose, what.library, fullscreen);
     } catch (e) {
-      close?.();
+      first.close?.();
       throw e;
     }
     return;
