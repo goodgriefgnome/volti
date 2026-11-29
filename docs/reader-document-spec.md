@@ -38,7 +38,9 @@ Everything stays as it is except:
 2. **Scores never opened.** A setlist entry whose score has never been opened, but whose page
    shapes are known, has its real frames on a continuous strip. It is laid out as its score would
    open: every page whole. Today it is one blank frame until opened.
-3. **Entries with no layout.** A continuous setlist with an entry that has **no layout** is read by
+3. **Resuming an unedited score.** Where you were in a score you've read but never edited is found
+   again. Today its cut ids change each time it opens, so it starts from the beginning.
+4. **Entries with no layout.** A continuous setlist with an entry that has **no layout** is read by
    score (see "Continuous or by score"). The toolbar's continuous button shows as unavailable.
 
 ## Words
@@ -135,8 +137,14 @@ plays (`excerptCuts`). The cuts come from:
 1. the score open in the reader, if it is open
 2. otherwise its saved record
 3. otherwise a fresh score made from its page shapes, every page whole (`newScore`), as it would
-   open. Its cut ids are made afresh each time. No excerpt can name them yet, because an entry
-   whose score has no record always plays the whole score.
+   open.
+
+A fresh score's cuts take their ids from their pages: `p0`, `p1` and so on. So laying it out or
+opening it fresh gives the same ids every time, without saving anything. Cut ids need to be unique
+only within their score, since every lookup by cut id is scoped to one score. Cuts made later, by
+splitting or inserting, keep their random ids (`_newCutId`), which can't clash with these. A score
+whose cuts are all removed starts again from its pages with `p0`… again, so an excerpt end naming
+an old `p2` names the new one. That is acceptable. Saved scores keep the ids they have.
 
 An entry with no layout takes one placeholder frame. This happens only reading by score, where it
 is the document's only frame until its score opens.
@@ -232,8 +240,8 @@ the reader resolves its score through `scoreAt`.
 2. `setlists/` holds every setlist in memory while the reader is open, and the library loads them
    again on coming back, as now. One copy for the whole app is a separate piece of work.
 3. Undo puts back exactly what the edit changed, rather than following the edit backwards.
-4. A score never opened is laid out fresh every time, with new cut ids, rather than saved on first
-   layout.
+4. A fresh score's cut ids come from its pages (`p0`, `p1`, …) rather than being saved on first
+   layout. (Agreed with LJ in discussion; listed here so it isn't missed.)
 5. An entry whose file is gone keeps its "Can't find" frame on a continuous strip. It doesn't make
    continuous unavailable.
 6. The page info, the title and the card are strings and parts the document gives, not numbers the
