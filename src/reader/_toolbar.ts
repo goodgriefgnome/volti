@@ -2,9 +2,11 @@
 // call back into the reader; what they do is not here.
 
 import { BACK, CHEVRON, DOTS, el, icon } from '../ui/dom';
+import type { Continuous, TitleParts } from './_document';
+import { showTitle } from './_setlist';
 import { onLongPress } from '../ui/long-press';
-import { TOOL_LABELS, type ButtonFace, type Tool, type ToolName } from './_tools/_tool';
-import { TOOLBAR } from './_tools/_tools';
+import { TOOL_LABELS, type ButtonFace, type ToolName } from './_tools/_tool';
+import { HAS_PANEL, TOOLBAR } from './_tools/_tools';
 import type { Advance } from '../settings/turning';
 import { barRows } from './_bar-rows';
 
@@ -58,29 +60,37 @@ export interface ToolbarView {
   canRedo: boolean;
   /** What a turn advances by. */
   advance: Advance;
-  /** Reading a setlist: whether it is read as one score; undefined when not reading a setlist, and the button is hidden. */
-  continuous?: boolean;
+  /** What is read: its title, in parts, and the page info under it. */
+  title: TitleParts;
+  info: string;
+  /** What the ⋯ button is called. */
+  moreLabel: string;
+  /** Whether a setlist is read as one score: hidden outside a setlist, disabled when an entry has no layout. */
+  continuous: Continuous;
 }
 
 export class Toolbar {
   readonly el = el('div', 'bar');
-  readonly title = el('span', 'title');
+  private title = el('span', 'title');
   /** The title as a button, with a chevron, to open the title menu. */
   readonly titleButton: HTMLButtonElement;
-  readonly info = el('span', 'page-info');
+  private info = el('span', 'page-info');
   /** The Advance button's value: Page or Screen. */
   private advanceLabel = el('span', 'label', 'Page');
   private buttons: Record<string, HTMLButtonElement> = {};
   /** The key of what each tool's button shows now, to draw it again only when it changes. */
   private faces = new Map<ToolName, string>();
 
-  /** `reading` is what the reader reads, which decides the buttons on the right. */
-  constructor(reading: 'score' | 'excerpt' | 'setlist', act: ToolbarActions, tools: Record<ToolName, Tool>) {
+  constructor(act: ToolbarActions) {
+    const iconButton = (key: string, d: string, label: string, onClick: () => void, cls = '') => {
+      const b = this.button(key, '', onClick, cls);
+      b.append(icon(d));
+      b.setAttribute('aria-label', label);
+      b.title = label;
+      return b;
+    };
     const left = el('div', 'group left');
-    const back = this.button('close', '', act.close, 'bar-back');
-    back.append(icon(BACK));
-    back.setAttribute('aria-label', 'Library');
-    back.title = 'Library';
+    const back = iconButton('close', BACK, 'Library', act.close, 'bar-back');
     this.titleButton = this.button('title', '', act.titleMenu, 'title-button');
     this.titleButton.setAttribute('aria-haspopup', 'menu');
     this.titleButton.append(this.title, icon(CHEVRON, 'chevron down'));
@@ -89,29 +99,19 @@ export class Toolbar {
     left.append(back, titleBlock);
 
     // The tools in their groups, Cuts, and Undo and Redo, in groups between thin rules.
-    const iconButton = (key: string, d: string, label: string, onClick: () => void, cls = '') => {
-      const b = this.button(key, '', onClick, cls);
-      b.append(icon(d));
-      b.setAttribute('aria-label', label);
-      b.title = label;
-      return b;
-    };
     // A tool's button shows the face its tool sets; a long press shows its panel, when it has one.
     const toolButton = (t: Exclude<ToolName, 'hand'>) => {
       const b = this.button(t, '', () => act.tool(t), `tool-${t}`);
       b.setAttribute('aria-label', TOOL_LABELS[t]);
       b.title = TOOL_LABELS[t];
-      if (tools[t].showPanel) onLongPress(b, () => act.panel(t));
+      if (HAS_PANEL.has(t)) onLongPress(b, () => act.panel(t));
       return b;
     };
     const cuts = this.button('cuts', '', act.toggleCuts, 'cuts-button');
     cuts.append(icon(SCISSORS), el('span', 'label', 'Cuts'));
     const advance = this.button('advance', '', act.advance, 'advance-button');
     advance.append(icon(PAGES), this.advanceLabel);
-    const joined = this.button('continuous', '', act.continuous, 'continuous-button');
-    joined.append(icon(JOINED));
-    joined.title = 'Play as one score';
-    joined.setAttribute('aria-label', 'Play as one score');
+    const joined = iconButton('continuous', JOINED, 'Play as one score', act.continuous, 'continuous-button');
     const rule = () => { const r = el('span', 'rule'); r.setAttribute('aria-hidden', 'true'); return r; };
     const group = el('div', 'group tools');
     group.append(
@@ -120,7 +120,7 @@ export class Toolbar {
       iconButton('undo', UNDO, 'Undo', act.undo), iconButton('redo', REDO, 'Redo', act.redo),
     );
 
-    const more = iconButton('more', DOTS, reading === 'setlist' ? 'More for this setlist' : 'More', act.more, 'more');
+    const more = iconButton('more', DOTS, 'More', act.more, 'more');
     more.setAttribute('aria-haspopup', 'menu');
     const main = el('div', 'bar-main');
     main.append(left, group, more);
@@ -196,8 +196,13 @@ export class Toolbar {
     this.advanceLabel.textContent = word === 'page' ? 'Page' : 'Screen';
     this.buttons.advance.title = `Advance a ${word}`;
     this.buttons.advance.setAttribute('aria-label', `Advance a ${word}`);
-    this.buttons.continuous.hidden = v.continuous === undefined;
-    this.buttons.continuous.setAttribute('aria-pressed', String(!!v.continuous));
+    showTitle(this.title, v.title);
+    this.info.textContent = v.info;
+    this.buttons.more.setAttribute('aria-label', v.moreLabel);
+    this.buttons.more.title = v.moreLabel;
+    this.buttons.continuous.hidden = v.continuous === 'none';
+    this.buttons.continuous.disabled = v.continuous === 'unavailable';
+    this.buttons.continuous.setAttribute('aria-pressed', String(v.continuous === 'on'));
     this.buttons.undo.disabled = !v.canUndo;
     this.buttons.redo.disabled = !v.canRedo;
   }

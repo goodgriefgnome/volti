@@ -39,6 +39,7 @@ const RETIRED: Retired[] = [
   { on: 'raw', goes: /data-state|dataset\.state/, wins: 'data-status' },
   { on: 'raw', goes: /\bscore\(|\bsignal\b/, wins: 'strength', in: /^(face\/|styles\/face\.css)/ },
   { on: 'words', goes: /\bcaps?\b|\bcapped\b/i, wins: 'limit', in: /^(face\/|styles\/face\.css)/ },
+  { on: 'raw', goes: /\b(Reading|ReadingKind|Item|Run|runOf|setWork|work)\b/, wins: 'document, entry, frame', in: /^reader\// },
 ];
 
 /** Names that stay: an API's own (the browser's, Drive's, a library's), or another thing with the same word. */

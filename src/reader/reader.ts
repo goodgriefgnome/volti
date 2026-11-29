@@ -1,8 +1,9 @@
 // The score screen: it makes the parts (_stage-zoom.ts, _tool-desk.ts, _screen.ts, _pager.ts,
 // _changes.ts, _access.ts) and the toolbar, pointer input, the cut editor and the zoomed close-up,
 // and joins them through their hosts. It owns what is of the screen as a whole: the toolbar's
-// state, opening and closing, full screen and the wake lock. What is read, and how edits carry to
-// setlists, is _reading.ts; the toolbar's menus and dialogs are _toolbar-menus.ts. Code that can
+// state, opening and closing, full screen and the wake lock. What is read is a document
+// (_document.ts, _documents/), and how edits carry to setlists is setlists/live.ts; the toolbar's
+// menus are _toolbar-menus.ts. Code that can
 // stand on its own goes in one of them.
 
 import { ends } from '../scores/excerpts';
@@ -42,7 +43,7 @@ import { Screen } from './_screen';
 import type { FrameSlot } from './_slots';
 import { StageZoom } from './_stage-zoom';
 import { ToolDesk, type DeskBase } from './_tool-desk';
-import { ScoreCard, showTitle } from './_setlist';
+import { ScoreCard } from './_setlist';
 import { Loupe } from './_loupe';
 import { Toolbar, turnIcon } from './_toolbar';
 import { ReaderMenus } from './_toolbar-menus';
@@ -79,8 +80,8 @@ export async function openReader(what: ToRead, onClose: () => void, fullscreen?:
       const last = await loadLastRead();
       if (what.kind === 'excerpt') {
         const excerpt = ends(what.excerpt);
-        new Reader(ctx, scores, live, new ExcerptDocument(ctx, original, excerpt), last, 'excerpt', report, onClose, fullscreen);
-      } else new Reader(ctx, scores, live, new ScoreDocument(ctx, original), last, 'score', report, onClose, fullscreen);
+        new Reader(ctx, scores, live, new ExcerptDocument(ctx, original, excerpt), last, report, onClose, fullscreen);
+      } else new Reader(ctx, scores, live, new ScoreDocument(ctx, original), last, report, onClose, fullscreen);
     } catch (e) {
       first.close?.();
       throw e;
@@ -101,8 +102,8 @@ export async function openReader(what: ToRead, onClose: () => void, fullscreen?:
   entry ??= setlist.entries[0].id;
   if (readContinuously(setlist, (id) => ctx.known(id))) {
     const doc = new ContinuousDocument(ctx, setlist.id);
-    new Reader(ctx, scores, live, doc, at ?? doc.startOfEntry(entry), 'setlist', report, onClose, fullscreen);
-  } else new Reader(ctx, scores, live, new EntryDocument(ctx, setlist.id, entry), at, 'setlist', report, onClose, fullscreen);
+    new Reader(ctx, scores, live, doc, at ?? doc.startOfEntry(entry), report, onClose, fullscreen);
+  } else new Reader(ctx, scores, live, new EntryDocument(ctx, setlist.id, entry), at, report, onClose, fullscreen);
 }
 
 /**
@@ -153,6 +154,8 @@ class Reader {
   private barObserver = new ResizeObserver(() => this.barResized());
 
   private menus: ReaderMenus;
+  /** The page info under the title, as the screen last said it. */
+  private info = '';
   /** What the documents' menus ask of the reader. */
   private documentHost: DocumentHost;
 
@@ -162,7 +165,6 @@ class Reader {
     private live: LiveSetlists,
     doc: ReaderDocument,
     at: LastRead | number | undefined,
-    kind: 'score' | 'excerpt' | 'setlist',
     report: { say(text: string): void },
     private onClose: () => void,
     /** Full screen already asked for at the tap, if it was; the first screen is drawn once it settles. */
@@ -184,17 +186,18 @@ class Reader {
       ensure: (id) => this.scores.ensure(id, true),
       fileGone: (id) => this.scores.fileGone(id),
       reflow: () => this.pager.scoreOpened(),
-      title: () => this.showTitle(),
+      title: () => this.syncBar(),
       showed: (spot, info) => {
         this.decorate();
         this.desk.drawChromes();
         this.desk.refreshSelection();
-        this.toolbar.info.textContent = info;
+        this.info = info;
+        this.syncBar();
         this.showCard();
         if (spot) void saveLastRead(spot).catch((e) => failedOnce('save where this was read', e));
       },
       showedUnread: (info) => {
-        this.toolbar.info.textContent = info;
+        this.setInfo(info);
         this.showCard();
       },
       allowAccess: () => this.access.allow(),
@@ -240,33 +243,7 @@ class Reader {
       cutMenu: (p) => this.editor.menuAt(p.x, p.y),
       loupe: () => this.loupe,
     };
-    this.desk = new ToolDesk(base, {
-      toolbar: () => this.toolbar,
-      slots: () => this.screen.slots,
-      changed: () => this.syncBar(),
-      say: (t) => this.say(t),
-    });
-    this.pager = new Pager({
-      scores: this.scores,
-      stage: this.stage,
-      dismissEditor: () => this.editor.dismiss(),
-      decorate: () => this.decorate(),
-      info: (text) => { this.toolbar.info.textContent = text; },
-      say: (t) => this.say(t),
-      changed: () => this.syncBar(),
-    }, this.screen, this.desk, doc);
-    this.scores.onOpened = () => this.pager.scoreOpened();
-    this.changes = new Changes({
-      live: this.live,
-      changed: () => this.syncBar(),
-      scoreOf: (slot) => this.screen.scoreOf(slot),
-    }, this.pager, this.screen);
-    this.access = new FolderAccess({
-      scores: this.scores,
-      say: (t) => this.say(t),
-      hideToast: () => this.toast.hide(),
-    }, this.pager);
-    this.toolbar = new Toolbar(kind, {
+    this.toolbar = new Toolbar({
       close: () => history.back(),
       titleMenu: () => this.menus.titleMenu(),
       more: () => void this.menus.more(),
@@ -281,9 +258,33 @@ class Reader {
         void this.pager.show();
       },
       toggleCuts: () => void this.access.withAccess(() => { this.editor.setEnabled(!this.editor.enabled); this.syncBar(); this.decorate(); }),
-    }, this.desk.tools);
-    // Faces the tools set before the toolbar was there.
-    this.desk.showFaces(this.toolbar);
+    });
+    this.desk = new ToolDesk(base, {
+      toolbar: this.toolbar,
+      slots: () => this.screen.slots,
+      changed: () => this.syncBar(),
+      say: (t) => this.say(t),
+    });
+    this.pager = new Pager({
+      scores: this.scores,
+      stage: this.stage,
+      dismissEditor: () => this.editor.dismiss(),
+      decorate: () => this.decorate(),
+      info: (text) => this.setInfo(text),
+      say: (t) => this.say(t),
+      changed: () => this.syncBar(),
+    }, this.screen, this.desk, doc);
+    this.scores.onOpened = () => this.pager.scoreOpened();
+    this.changes = new Changes({
+      live: this.live,
+      changed: () => this.syncBar(),
+      scoreOf: (slot) => this.screen.scoreOf(slot),
+    }, this.pager, this.screen);
+    this.access = new FolderAccess({
+      scores: this.scores,
+      say: (t) => this.say(t),
+      hideToast: () => this.toast.hide(),
+    }, this.pager);
     this.documentHost = {
       go: (to, at) => void this.pager.go(to, at, true),
       shown: () => void this.pager.shown(),
@@ -370,8 +371,10 @@ class Reader {
       canUndo: this.changes.canUndo,
       canRedo: this.changes.canRedo,
       advance: advance(),
-      // Not offered for a setlist with an entry whose layout isn't known (a password not given, a locked folder).
-      continuous: doc.continuous === 'off' || doc.continuous === 'on' ? doc.continuous === 'on' : undefined,
+      title: doc.title(this.pager.first),
+      info: this.info,
+      moreLabel: doc.continuous === 'none' ? 'More' : 'More for this setlist',
+      continuous: doc.continuous,
     });
     this.scope.hidden = isScoreAlone(doc, this.pager.first) || !this.editor.enabled;
     this.root.classList.toggle('writing', this.desk.active !== 'hand');
@@ -431,13 +434,14 @@ class Reader {
     this.toast.say(text);
   }
 
-  private showTitle() {
-    showTitle(this.toolbar.title, this.pager.doc.title(this.pager.first));
+  /** The page info under the title says `text`. */
+  private setInfo(text: string) {
+    this.info = text;
+    this.syncBar();
   }
 
   private showCard() {
-    const { position, title } = this.pager.doc.title(this.pager.first);
-    if (position) this.card.show(position.n - 1, position.of, title);
+    this.card.show(this.pager.doc.title(this.pager.first));
   }
 
   /** The setlist is read as one score, or by score: the reader lands on the first frame it was showing, in the entry it was in. Not an undo step. */

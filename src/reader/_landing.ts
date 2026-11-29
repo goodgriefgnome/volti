@@ -14,7 +14,7 @@ export function sameLayout(a: readonly Cut[], b: readonly Cut[]): boolean {
 export type AfterEdit = { kind: 'redraw' } | { kind: 'show'; frame: number; place: 'keep' | 'fresh' };
 
 /**
- * After an edit: `before` is every cut of the item's frames before it, `frames` the item's frames
+ * After an edit: `before` is every cut of the edited frames before it, `frames` those frames
  * after it, `frame` and `last` the screen's first frame and its last (whole or part), and `focus`
  * the cut the edit was made at. A `show` answer's frame is any frame: the pager lands it on a screen.
  */

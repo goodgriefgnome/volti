@@ -45,7 +45,11 @@ export class ScoreCard {
 
   constructor(private root: HTMLElement) {}
 
-  show(k: number, n: number, title: string) {
+  /** Names the entry the title says the reader is in, unless it was named last. */
+  show(parts: TitleParts) {
+    const { position, title } = parts;
+    if (!position) return;
+    const k = position.n - 1, n = position.of;
     if (this.shown === k) return;
     this.shown = k;
     this.card?.remove();

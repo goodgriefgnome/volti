@@ -97,7 +97,7 @@ export class Screen {
   }
 
   /**
-   * Put `boxes` on the screen. With `slide` (a turn, 1 forward or -1 back, within the item), the old
+   * Put `boxes` on the screen. With `slide` (a turn, 1 forward or -1 back, within the document), the old
    * boxes stay under them and the strip slides by `distance` (CSS pixels along, signed) over
    * the slide time (settings/turning.ts); otherwise the old are replaced at once.
    */

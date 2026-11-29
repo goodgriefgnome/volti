@@ -23,8 +23,7 @@ export type DeskBase = Omit<InputHost & HandHost,
   | 'lendForPress' | 'endPressLend' | 'unequip' | 'layer' | 'setButtonFace'>;
 
 export interface ToolDeskHost {
-  /** The toolbar, once it is made. */
-  toolbar(): Toolbar | undefined;
+  toolbar: Toolbar;
   /** The frames on the screen. */
   slots(): FrameSlot[];
   /** What the toolbar shows may have changed. */
@@ -37,8 +36,6 @@ export class ToolDesk {
   private stack = new LendStack<ToolName>('hand');
   /** The tools' being told of the stack's changes, in order. */
   private told: Promise<void> = Promise.resolve();
-  /** What each tool's button shows, as the tool last set it. */
-  private faces = new Map<ToolName, ButtonFace>();
   /** Each tool's settings for new markings; kept across restarts. */
   private current: ToolSettings = DEFAULT_TOOL_SETTINGS;
   /** The placed marking showing its box, while a symbol is the tool. */
@@ -133,18 +130,12 @@ export class ToolDesk {
   /** A long press on a tool's button: it becomes the tool, and its panel shows under the button. */
   panel(tool: Exclude<ToolName, 'hand'>) {
     this.useOnLongPress(tool);
-    this.tools[tool].showPanel?.(this.host.toolbar()!.anchor(tool));
+    this.tools[tool].showPanel?.(this.host.toolbar.anchor(tool));
   }
 
   /** A tool's button shows `face` from now on. */
   private setFace(tool: ToolName, face: ButtonFace) {
-    this.faces.set(tool, face);
-    this.host.toolbar()?.setFace(tool, face);
-  }
-
-  /** Show on the toolbar the faces the tools set before it was made. */
-  showFaces(toolbar: Toolbar) {
-    for (const [tool, face] of this.faces) toolbar.setFace(tool, face);
+    this.host.toolbar.setFace(tool, face);
   }
 
   /** The tool's chrome layer in a frame, made the first time it is asked for and shown while the tool is active. */

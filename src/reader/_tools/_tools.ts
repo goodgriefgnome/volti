@@ -11,6 +11,9 @@ import type { HandHost, Tool, ToolHost, ToolName } from './_tool';
 /** The toolbar's groups of tools, in order, with a rule between groups. */
 export const TOOLBAR: Exclude<ToolName, 'hand'>[][] = [['pen', 'highlighter', 'eraser'], ['text', 'symbol']];
 
+/** The tools with a panel, which a long press on their button shows (each has `showPanel`). */
+export const HAS_PANEL: ReadonlySet<ToolName> = new Set(['pen', 'highlighter', 'text', 'symbol']);
+
 /**
  * The tools, made for one reader. Each gets the host made for it by `hostFor`, whose layers and
  * button face are its own; `hand` is for the hand tool, which has no button.
