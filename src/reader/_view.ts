@@ -19,7 +19,7 @@ export interface ReaderView {
   drawProgressive(): DrawProgressive;
   state(): State;
   /** The current item's frames: all of them, not only those on the screen. */
-  frames(): Frame[];
+  frames(): readonly Frame[];
   /** The frames on the screen. */
   slots(): FrameSlot[];
   zoom(): Zoom;

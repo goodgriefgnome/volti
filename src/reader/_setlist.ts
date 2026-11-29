@@ -2,6 +2,7 @@
 // after a score's last frame. Display only; moving between scores is in reader.ts.
 
 import { el } from '../ui/dom';
+import type { TitleParts } from './_document';
 
 const SCORE_CARD_MS = 2200;
 
@@ -14,21 +15,25 @@ const UNREAD_LABEL: Record<Unread, string> = {
   unsaved: 'Not saved for this screen',
 };
 
-/**
- * What fills the rest of a score's last screen: the next score's title, or the end of the
- * setlist. With `unread`, the title of a score that can't be shown, and why.
- */
-export function blankBox(next: string | undefined, unread?: { title: string; why: Unread }): HTMLElement {
-  const box = el('div', 'page blank');
-  if (unread) box.append(el('span', 'label caps', UNREAD_LABEL[unread.why]), el('span', 't', `“${unread.title}”`));
-  else if (next) box.append(el('span', 'label caps', 'Next'), el('span', 't', next));
-  else box.append(el('span', 'label caps', 'End of the setlist'));
+/** What fills the rest of a score's last screen: `text`, a label and then, on a second line, a title ("Next" and the next score's, or "End of the setlist"). */
+export function blankBox(text: string): HTMLElement {
+  const box = el('div', 'page blank'), [label, title] = text.split('\n');
+  box.append(el('span', 'label caps', label));
+  if (title) box.append(el('span', 't', title));
   return box;
 }
 
-/** "2/3 Gymnopédie No. 1": score k of n. */
-export function showSetlistTitle(target: HTMLElement, k: number, n: number, title: string) {
-  target.replaceChildren(el('b', '', `${k + 1}/${n} `), title);
+/** In place of a score that can't be shown: its title, and why. */
+export function unreadBox(title: string, why: Unread): HTMLElement {
+  const box = el('div', 'page blank');
+  box.append(el('span', 'label caps', UNREAD_LABEL[why]), el('span', 't', `“${title}”`));
+  return box;
+}
+
+/** "2/3 Kyrie · Gymnopédie No. 1": where it is in its setlist in bold, then what it plays of the score and the score's title. */
+export function showTitle(target: HTMLElement, parts: TitleParts) {
+  const text = [parts.excerpt, parts.title].filter(Boolean).join(' · ');
+  target.replaceChildren(...(parts.position ? [el('b', '', `${parts.position.n}/${parts.position.of} `)] : []), text);
 }
 
 /** Names the score for a moment when the reader turns into it. */

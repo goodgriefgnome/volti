@@ -7,22 +7,24 @@ import type { LiveSetlists, Redo, Undo } from '../setlists/live';
 import { History } from './_history';
 import type { OpenScore } from './_open-scores';
 import type { Pager } from './_pager';
-import type { Reading } from './_reading';
 import type { Screen } from './_screen';
 import type { FrameSlot } from './_slots';
 
 /**
  * An undo entry takes back one edit, which put back a score's state and the setlists it changed
- * (`go`, which gives the entry that does it again), and says the score and item it was made in and
- * the cut to show.
+ * (`go`, which gives the entry that does it again), and says the score and the frame it was made
+ * on (the first of the frames its cuts were edited among) and the cut to show.
  */
-interface Entry { open: OpenScore; k: number; focus?: string; go(): Entry }
+interface Entry { open: OpenScore; from: number; focus?: string; go(): Entry }
 
 export interface ChangesHost {
-  reading: Reading;
   live: LiveSetlists;
   /** What the toolbar shows may have changed. */
   changed(): void;
+  /** The score being worked on, and the frame its edits are made on. */
+  working(): { score: OpenScore; from: number };
+  /** Work on the score of the frames edited from frame `from` from now on. */
+  work(from: number): void;
 }
 
 export class Changes {
@@ -33,13 +35,11 @@ export class Changes {
   get canUndo(): boolean { return this.undos.canUndo; }
   get canRedo(): boolean { return this.undos.canRedo; }
 
-  /** An entry that, when gone through, takes `step` back, and then gives the entry that puts it again. `what` is what was read, before and after. */
-  private entry(base: { open: OpenScore; k: number; focus?: string }, step: Undo, what: { before: Reading['what']; after: Reading['what'] }): Entry {
-    const { reading } = this.host;
+  /** An entry that, when gone through, takes `step` back, and then gives the entry that puts it again. */
+  private entry(base: { open: OpenScore; from: number; focus?: string }, step: Undo): Entry {
     const undo = (): Entry => {
       const redo: Redo = step.undo();
-      reading.what = what.before;
-      return { ...base, go: () => { const again = redo.redo(); reading.what = what.after; return this.entry(base, again, what); } };
+      return { ...base, go: () => this.entry(base, redo.redo()) };
     };
     return { ...base, go: undo };
   }
@@ -51,19 +51,18 @@ export class Changes {
    */
   commit(s: State, focus?: string) {
     const { host, pager } = this;
-    const cur = pager.working!, k = pager.work, reading = host.reading;
-    const cuts = cur.state.score.cuts, whatBefore = reading.what;
+    const { score: cur, from } = host.working();
+    const cuts = cur.state.score.cuts;
     // Every setlist's excerpts of the score, and its named excerpts, follow the edit.
-    const step = host.live.editScore(cur, cuts, s, reading.growing(k));
-    reading.followEdit(cuts, cur.state.score.cuts);
-    this.undos.record(this.entry({ open: cur, k, focus }, step, { before: whatBefore, after: reading.what }));
+    const step = host.live.editScore(cur, cuts, s, pager.doc.excerptAt(from));
+    this.undos.record(this.entry({ open: cur, from, focus }, step));
     host.changed();
-    pager.relayout(focus);
+    pager.relayout(from, focus);
   }
 
   /** The eraser took strokes away: show and save them gone, but leave the undo step until it lifts. */
   showSweep(s: State, slot: FrameSlot) {
-    const cur = this.pager.working!;
+    const { score: cur } = this.host.working();
     cur.state = s;
     this.host.live.saveScore(cur);
     this.screen.drawInk(slot, s);
@@ -72,10 +71,10 @@ export class Changes {
   /** One undo step for the whole sweep of the eraser. */
   endSweep(before: State, slot: FrameSlot) {
     const { host, pager } = this;
-    const cur = pager.working!;
-    this.undos.record(this.entry({ open: cur, k: pager.work, focus: slot.frame.items[0]?.cut.id }, host.live.stateStep(cur, before), { before: host.reading.what, after: host.reading.what }));
+    const { score: cur, from } = host.working();
+    this.undos.record(this.entry({ open: cur, from, focus: slot.frame.items[0]?.cut.id }, host.live.stateStep(cur, before)));
     pager.refreshFrames();
-    slot.frame = pager.itemFrames(slot.k)[slot.index];
+    this.screen.reframe(pager.doc.frames());
     host.changed();
   }
 
@@ -91,13 +90,10 @@ export class Changes {
 
   /** Show the score where the edit was made, as it is now. */
   private show(e: Entry) {
-    const { pager } = this;
-    if (e.k === pager.work && pager.working === e.open) {
-      this.host.changed();
-      pager.relayout(e.focus);
-      return;
-    }
+    const { host, pager } = this;
     // Continuous, the screen may start in an earlier entry: writing goes on in the score undone.
-    void pager.goTo(e.k, e.focus).then(() => pager.setWork(e.k));
+    host.work(e.from);
+    host.changed();
+    pager.relayout(e.from, e.focus);
   }
 }

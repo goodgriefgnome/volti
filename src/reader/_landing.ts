@@ -1,10 +1,9 @@
-// Where the reader goes after what it reads changes: whether an edit moved the music, which
-// screen then shows, and which entry a changed setlist reads.
+// Where the reader goes after what it reads changes: whether an edit moved the music, and which
+// screen then shows.
 // Pure: the reader's parts act on the answers.
 
 import { frameOf, type Frame } from '../scores/frames';
 import type { Cut } from '../scores/model';
-import type { Item } from './_open-scores';
 
 /** Whether two played orders put the same music in the same places. */
 export function sameLayout(a: readonly Cut[], b: readonly Cut[]): boolean {
@@ -26,14 +25,4 @@ export function afterEdit(before: readonly Cut[], frames: readonly Frame[], fram
   const target = f >= 0 && (f < frame || f > last) ? f : frame;
   if (!moved && target === frame) return { kind: 'redraw' };
   return { kind: 'show', frame: Math.min(target, Math.max(0, frames.length - 1)), place: target === frame ? 'keep' : 'fresh' };
-}
-
-/**
- * A setlist relisted: the item to read. `entryId` is the entry to read, `was` the entry read
- * before, `at` the place to fall back to. `same`: it is still the entry read, only elsewhere.
- */
-export function relistTarget(items: readonly Item[], entryId: string | undefined, was: string | undefined, at: number): { k: number; same: boolean } {
-  const k = entryId ? items.findIndex((it) => it.entryId === entryId) : -1;
-  if (k >= 0 && entryId === was) return { k, same: true };
-  return { k: k >= 0 ? k : Math.min(at, items.length - 1), same: false };
 }

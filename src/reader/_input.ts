@@ -52,8 +52,8 @@ export interface InputHost extends ToolHost {
   act(g: Gesture): void;
   /** Every frame on the screen, of any item: the working item's are `slots()`. */
   allSlots(): FrameSlot[];
-  /** Work on item k's score from now on: a press went down on one of its frames. */
-  work(k: number): void;
+  /** Work on the score of the frames edited from frame `from` from now on: a press went down on one of them. */
+  work(from: number): void;
 }
 
 /**
@@ -144,7 +144,7 @@ export class Input {
     if ((e.target as Element | null)?.closest?.('[data-own-presses]')) return;
     // A press on a frame of another entry (continuous) is in that entry's score from the start: the tools, the tabs and the selection see it as the working item's.
     const over = this.slotAt(e.clientX, e.clientY);
-    if (over) host.work(over.slot.k);
+    if (over) host.work(over.slot.from);
     // 3. While the tool suppresses all presses (Text while typing), each one is the tool's.
     const equipped = this.tools[host.tool()];
     if (equipped.suppressions?.().allPresses) {

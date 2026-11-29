@@ -5,7 +5,6 @@
 import { folderStatus, unlockFolder } from '../originals/linked-folder';
 import type { OpenScores } from './_open-scores';
 import type { Pager } from './_pager';
-import type { Screen } from './_screen';
 
 export interface FolderAccessHost {
   scores: OpenScores;
@@ -14,12 +13,15 @@ export interface FolderAccessHost {
 }
 
 export class FolderAccess {
-  constructor(private host: FolderAccessHost, private pager: Pager, private screen: Screen) {}
+  constructor(private host: FolderAccessHost, private pager: Pager) {}
+
+  /** The score read: that of the screen's first frame. */
+  private get id(): string { return this.pager.doc.scoreAt(this.pager.first); }
 
   /** Whether the score read can be read from its file; false when access isn't allowed. */
   readable(): boolean {
-    if (this.pager.items[this.pager.k]?.needsAccess) return false;
-    const cur = this.pager.current;
+    if (this.host.scores.status(this.id) === 'needsAccess') return false;
+    const cur = this.host.scores.get(this.id);
     return !cur?.draw || !!cur.readable;
   }
 
@@ -30,15 +32,15 @@ export class FolderAccess {
    */
   async allow(): Promise<boolean> {
     const { host, pager } = this;
-    if (pager.items[pager.k]?.fileGone) {
+    if (host.scores.fileGone(this.id)) {
       host.say('The file for this score is gone, so only its saved pages can be shown.');
       return false;
     }
     if (this.readable()) return true;
-    const at = this.screen.slots[0]?.frame.items[0]?.cut.id;
+    const at = pager.doc.spot(pager.first);
     await unlockFolder().catch(() => false);
     host.scores.accessAllowed();
-    await host.scores.ensure(pager.k, true);
+    await host.scores.ensure(this.id, true, true);
     if (!this.readable()) {
       const folder = await folderStatus();
       host.say(folder.kind !== 'none' && folder.place === 'drive'
@@ -47,7 +49,7 @@ export class FolderAccess {
       return false;
     }
     host.hideToast();
-    void pager.goTo(pager.k, at);
+    void pager.go(pager.doc, at);
     return true;
   }
 

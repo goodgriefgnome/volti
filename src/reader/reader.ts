@@ -9,13 +9,12 @@ import { ends } from '../scores/excerpts';
 import { knownTitles } from '../originals/library-files';
 import type { SourceFile } from '../originals/types';
 import { canvasesOf } from '../page-cache/cache';
-import { titleOf } from '../originals/path-utils';
 import { type Hatches } from '../render/draw';
 import { type Aspects, type NamedExcerpt, type State } from '../scores/model';
 import type { Frame } from '../scores/frames';
+import { readContinuously } from '../setlists/layout';
 import { loadSetlists } from '../setlists/store';
 import { LiveSetlists } from '../setlists/live';
-import { type Setlist } from '../setlists/model';
 import { closeOverlay } from '../ui/overlay';
 import { buttonStatus } from '../face/button-status';
 import { openFaceGestures } from '../dialogs/face-gestures';
@@ -29,22 +28,27 @@ import { CutEditor } from './_cuts/_editor';
 import { CloseUp } from './_close-up';
 import type { Gesture } from './_gestures';
 import { Input } from './_input';
-import { OpenScores, openScore, type DrawPage, type DrawProgressive, type Item, type OpenScore } from './_open-scores';
-import { Reading, setlistItems, type ReadingKind } from './_reading';
+import { isScoreAlone, type DocumentHost, type ReaderDocument } from './_document';
+import { ContinuousDocument } from './_documents/_continuous';
+import { EntryDocument } from './_documents/_entry';
+import { ExcerptDocument } from './_documents/_excerpt';
+import { ScoreDocument } from './_documents/_score';
+import { ReaderKnowledge } from './_known';
+import { OpenScores, openScore, type DrawPage, type DrawProgressive, type OpenScore } from './_open-scores';
 import { FolderAccess } from './_access';
 import { Changes } from './_changes';
 import { Pager } from './_pager';
 import { Screen } from './_screen';
 import { StageZoom } from './_stage-zoom';
 import { ToolDesk, type DeskBase } from './_tool-desk';
-import { ScoreCard, showSetlistTitle } from './_setlist';
+import { ScoreCard, showTitle } from './_setlist';
 import { Loupe } from './_loupe';
 import { Toolbar, turnIcon } from './_toolbar';
 import { ReaderMenus } from './_toolbar-menus';
 import { gateTurn, type TurnGate } from './_turn-gate';
 import { nextWatching, type WatchEvent, type Watching } from './_face-watch';
-import { resumeAt } from './_last-read';
-import { loadLastRead } from './_store';
+import type { LastRead } from './_last-read';
+import { loadLastRead, saveLastRead } from './_store';
 import { saveAdvance } from '../settings/store';
 import { advance } from '../settings/turning';
 import type { ReaderView } from './_view';
@@ -57,38 +61,47 @@ export type ToRead =
   | { kind: 'excerpt'; original: SourceFile; excerpt: NamedExcerpt }
   | { kind: 'setlist'; setlistId: string; originals: readonly SourceFile[]; startEntry?: string };
 
-/** Open a score, or a setlist as one continuous score. A score that can't be opened throws; a setlist carries on past it. */
+/** Open a score, a named excerpt, or a setlist. A score that can't be opened throws; a setlist carries on past it. */
 export async function openReader(what: ToRead, onClose: () => void, fullscreen?: Promise<void>): Promise<void> {
-  const setlists = await loadSetlists();
+  const [setlists, titles] = await Promise.all([loadSetlists(), knownTitles()]);
+  // What the failure to save the setlists says, once the reader is there to say it.
+  const report = { say: (_: string) => {} };
+  const live = new LiveSetlists(setlists, (e) => report.say(`${failed('save your changes', e)} Volti keeps trying.`));
   if (what.kind !== 'setlist') {
     const { original } = what;
+    const library = what.kind === 'score' && what.library.some((o) => o.id === original.id) ? what.library : [...(what.kind === 'score' ? what.library : []), original];
     const first = await openScore(original.id, original, true, true);
     try {
-      const item = { scoreId: original.id, title: titleOf(original.path), original };
+      const scores = new OpenScores((id) => library.find((o) => o.id === id), first);
+      const ctx = new ReaderKnowledge(live, library, titles, scores);
       // Where it was last read, if that was this score or this excerpt of it.
       const last = await loadLastRead();
       if (what.kind === 'excerpt') {
         const excerpt = ends(what.excerpt);
-        new Reader([item], { kind: 'excerpt', excerpt }, setlists, first, 0, resumeAt(last, { kind: 'excerpt', id: original.id, ...excerpt })?.cut, onClose, [], fullscreen);
-      } else new Reader([item], { kind: 'score' }, setlists, first, 0, resumeAt(last, { kind: 'excerpt', id: original.id })?.cut, onClose, what.library, fullscreen);
+        new Reader(ctx, scores, live, new ExcerptDocument(ctx, original, excerpt), last, 'excerpt', report, onClose, fullscreen);
+      } else new Reader(ctx, scores, live, new ScoreDocument(ctx, original), last, 'score', report, onClose, fullscreen);
     } catch (e) {
       first.close?.();
       throw e;
     }
     return;
   }
-  const setlist = setlists.find((s) => s.id === what.setlistId);
+  const setlist = live.get(what.setlistId);
   if (!setlist?.entries.length) throw new Error('No such setlist, or no scores in it');
-  const items = setlistItems(setlist, new Map(what.originals.map((o) => [o.id, o])), await knownTitles());
+  const scores = new OpenScores((id) => what.originals.find((o) => o.id === id), null);
+  const ctx = new ReaderKnowledge(live, what.originals, titles, scores);
+  await ctx.load(setlist.entries.map((e) => e.scoreId));
   // From the entry tapped, else where it was last read; else from its first entry.
-  let k = 0, position: string | undefined;
-  if (what.startEntry) k = Math.max(0, items.findIndex((it) => it.entryId === what.startEntry));
-  else {
-    const at = resumeAt(await loadLastRead(), { kind: 'setlist', id: setlist.id });
-    const found = at ? items.findIndex((it) => it.entryId === at.entry) : -1;
-    if (found >= 0) { k = found; position = at!.cut; }
+  let entry = what.startEntry && setlist.entries.some((e) => e.id === what.startEntry) ? what.startEntry : undefined, at: LastRead | undefined;
+  if (!entry) {
+    const last = await loadLastRead();
+    if (last?.kind === 'setlist' && last.id === setlist.id && setlist.entries.some((e) => e.id === last.entry)) { at = last; entry = last.entry; }
   }
-  new Reader(items, { kind: 'setlist', id: setlist.id }, setlists, null, k, position, onClose, what.originals, fullscreen);
+  entry ??= setlist.entries[0].id;
+  if (readContinuously(setlist, (id) => ctx.known(id))) {
+    const doc = new ContinuousDocument(ctx, setlist.id);
+    new Reader(ctx, scores, live, doc, at ?? doc.startOfEntry(entry), 'setlist', report, onClose, fullscreen);
+  } else new Reader(ctx, scores, live, new EntryDocument(ctx, setlist.id, entry), at, 'setlist', report, onClose, fullscreen);
 }
 
 /**
@@ -108,7 +121,6 @@ class Reader {
   private turnGate: TurnGate = {};
   private toolbar: Toolbar;
 
-  private scores: OpenScores;
   private card = new ScoreCard(this.root);
   private screen: Screen;
   private pager: Pager;
@@ -134,33 +146,31 @@ class Reader {
   private resizeTimer: ReturnType<typeof setTimeout> | undefined;
   private observer = new ResizeObserver(() => {
     clearTimeout(this.resizeTimer);
-    this.resizeTimer = setTimeout(() => void this.screen.show(), 150);
+    this.resizeTimer = setTimeout(() => void this.pager.show(), 150);
   });
 
   private barObserver = new ResizeObserver(() => this.barResized());
 
-  private reading: Reading;
-  private live: LiveSetlists;
   private menus: ReaderMenus;
-  /** Scores' files renamed, moved or removed here, for the library to show on going back. */
+  /** What the documents' menus ask of the reader. */
+  private documentHost: DocumentHost;
+  /** Writing and cutting work on the score of the frames edited from this frame, while the screen starts at `first`. */
+  private workAt: { from: number; first: number } | null = null;
 
   constructor(
-    items: Item[],
-    what: ReadingKind,
-    setlists: readonly Setlist[],
-    first: OpenScore | null,
-    k: number,
-    position: string | undefined,
+    private ctx: ReaderKnowledge,
+    private scores: OpenScores,
+    private live: LiveSetlists,
+    doc: ReaderDocument,
+    at: LastRead | number | undefined,
+    kind: 'score' | 'excerpt' | 'setlist',
+    report: { say(text: string): void },
     private onClose: () => void,
-    /** The library's scores; in a score's own reader, in the library's order, to turn to. */
-    private library: readonly SourceFile[] = [],
     /** Full screen already asked for at the tap, if it was; the first screen is drawn once it settles. */
     fullscreen?: Promise<void>,
   ) {
-    this.live = new LiveSetlists(setlists, (e) => this.say(`${failed('save your changes', e)} Volti keeps trying.`));
-    this.reading = new Reading(items, what, this.live);
+    report.say = (t) => this.say(t);
     this.stopShowingFailures = showFailuresWith((t) => this.say(t));
-    this.scores = new OpenScores(items, first);
     this.zoomer = new StageZoom({
       stage: this.stage,
       screen: this.screenEl,
@@ -172,37 +182,17 @@ class Reader {
       stage: this.stage,
       screen: this.screenEl,
       toast: this.toast,
-      item: (k) => this.items[k ?? this.pager.k],
-      continuous: () => this.pager.continuous,
-      locate: (i) => this.pager.locate(i),
-      count: (k) => this.pager.itemFrames(k).length,
-      ensure: (k) => this.scores.ensure(k, true),
+      ensure: (id) => this.scores.ensure(id, true),
+      fileGone: (id) => this.scores.fileGone(id),
       reflow: () => this.pager.scoreOpened(),
-      current: () => this.pager.current,
-      scoreOf: (k) => this.scores.get(this.items[k].scoreId),
-      k: () => this.pager.k,
-      frames: () => this.pager.frames,
-      frame: () => this.pager.frame,
-      strip: (frames) => this.pager.strip(frames),
-      neighbours: () => this.pager.neighbours(),
-      setFrame: (f) => { this.pager.frame = f; this.pager.land(); },
-      loading: () => this.pager.loading,
-      inSetlist: () => !!this.reading.setlistId,
-      nextTitle: () => (this.pager.continuous ? undefined : this.items[this.pager.k + 1]?.title),
-      next: async () => {
-        if (this.pager.k + 1 >= this.items.length) return null;
-        const cur = await this.scores.ensure(this.pager.k + 1);
-        return cur?.draw ? { draw: cur.draw, frames: this.pager.framesFor(this.pager.k + 1) } : null;
-      },
-      info: (text) => { this.toolbar.info.textContent = text; },
       title: () => this.showTitle(),
-      showed: (first, info) => {
+      showed: (spot, info) => {
         this.decorate();
         this.desk.drawChromes();
         this.desk.refreshSelection();
         this.toolbar.info.textContent = info;
         this.showCard();
-        this.pager.saveSpot(first);
+        if (spot) void saveLastRead(spot).catch((e) => failedOnce('save where this was read', e));
       },
       showedUnread: (info) => {
         this.toolbar.info.textContent = info;
@@ -216,8 +206,8 @@ class Reader {
       draw: () => this.draw,
       drawProgressive: () => this.drawProgressive,
       state: () => this.state,
-      frames: () => this.pager.itemFrames(this.pager.work),
-      slots: () => this.screen.slots.filter((s) => s.k === this.pager.work),
+      frames: () => this.pager.doc.editedFrames(this.workFrom).frames,
+      slots: () => this.screen.slots.filter((s) => s.from === this.workFrom),
       zoom: () => this.zoomer.zoom,
     };
     this.editor = new CutEditor({
@@ -227,7 +217,7 @@ class Reader {
       thumbnails: (page, w) => canvasesOf(this.drawProgressive(page + 1, Math.round(w * dpr()))),
       cancelGesture: () => this.input.cancelGesture(),
       say: (t) => this.say(t),
-      work: (k) => this.setWork(k),
+      work: (from) => this.setWork(from),
       changed: () => this.syncBar(),
     });
     this.closeUp = new CloseUp(view);
@@ -236,7 +226,7 @@ class Reader {
       ...view,
       editor: this.editor,
       allSlots: () => this.screen.slots,
-      work: (k) => this.setWork(k),
+      work: (from) => this.setWork(from),
       drawState: (slot, s) => this.screen.drawInk(slot, s),
       say: (t) => this.say(t),
       setZoom: (z) => this.zoomer.set(z),
@@ -265,30 +255,27 @@ class Reader {
       say: (t) => this.say(t),
     });
     this.pager = new Pager({
-      reading: this.reading,
       scores: this.scores,
       stage: this.stage,
-      library: this.library,
       dismissEditor: () => this.editor.dismiss(),
       decorate: () => this.decorate(),
       info: (text) => { this.toolbar.info.textContent = text; },
       say: (t) => this.say(t),
-      hideToast: () => this.toast.hide(),
       changed: () => this.syncBar(),
-      leave: () => history.back(),
-    }, this.screen, this.desk);
+    }, this.screen, this.desk, doc);
     this.scores.onOpened = () => this.pager.scoreOpened();
     this.changes = new Changes({
-      reading: this.reading,
       live: this.live,
       changed: () => this.syncBar(),
+      working: () => ({ score: this.current!, from: this.workFrom }),
+      work: (from) => this.setWork(from),
     }, this.pager, this.screen);
     this.access = new FolderAccess({
       scores: this.scores,
       say: (t) => this.say(t),
       hideToast: () => this.toast.hide(),
-    }, this.pager, this.screen);
-    this.toolbar = new Toolbar(what.kind, {
+    }, this.pager);
+    this.toolbar = new Toolbar(kind, {
       close: () => history.back(),
       titleMenu: () => this.menus.titleMenu(),
       more: () => void this.menus.more(),
@@ -296,40 +283,33 @@ class Reader {
       panel: (t) => this.desk.panel(t),
       undo: () => this.changes.undo(),
       redo: () => this.changes.redo(),
-      continuous: () => this.toggleContinuous(),
+      continuous: () => void this.toggleContinuous(),
       advance: () => {
         void saveAdvance(advance() === 'page' ? 'screen' : 'page').catch((e) => failedOnce('save how pages advance', e));
         this.syncBar();
-        void this.screen.show();
+        void this.pager.show();
       },
       toggleCuts: () => void this.access.withAccess(() => { this.editor.setEnabled(!this.editor.enabled); this.syncBar(); this.decorate(); }),
     }, this.desk.tools);
     // Faces the tools set before the toolbar was there.
     this.desk.showFaces(this.toolbar);
-    this.menus = new ReaderMenus({
-      reading: this.reading,
-      toolbar: this.toolbar,
-      live: this.live,
-      k: () => this.pager.k,
-      open: (k) => this.scores.get(this.items[k].scoreId),
-      goTo: (k, at) => void this.pager.goTo(k, at, true),
-      replay: () => this.pager.replay(),
-      retitle: () => this.showTitle(),
-      dismiss: () => this.editor.dismiss(),
-      say: (t, action) => this.toast.say(t, action),
-      library: this.library,
-      relisted: (entryId, at) => this.pager.relisted(entryId, at),
-      ensure: (k) => this.scores.ensure(k, true),
-      readWhole: () => {
-        this.reading.readWhole();
-        this.pager.replay();
-      },
-      playExcerpt: (excerpt) => {
-        this.reading.play(this.pager.k, excerpt);
-        this.pager.replay();
-      },
+    this.documentHost = {
+      go: (to, at) => void this.pager.go(to, at, true),
+      shown: () => void this.pager.shown(),
       leave: () => history.back(),
+      say: (t, action) => this.toast.say(t, action),
       access: () => this.access.allow(),
+      open: (id) => this.scores.ensure(id, true),
+      titleMenu: () => this.menus.titleMenu(),
+      dismiss: () => this.editor.dismiss(),
+      live: this.live,
+      library: this.ctx.library,
+    };
+    this.menus = new ReaderMenus({
+      toolbar: this.toolbar,
+      host: this.documentHost,
+      doc: () => this.pager.doc,
+      first: () => this.pager.first,
     });
     this.syncBar();
     this.stage.append(this.screenEl);
@@ -383,22 +363,26 @@ class Reader {
     // its first report would show the screen before `goTo` has set it.
     const full = fullscreen ?? document.documentElement.requestFullscreen?.().catch(() => {}) ?? Promise.resolve();
     void this.requestWake();
-    void full.then(() => { void this.pager.goTo(k, position); this.observer.observe(this.stage); });
+    void full.then(() => { void this.pager.go(doc, at); this.observer.observe(this.stage); });
   }
 
   /* ---------- the scores read ---------- */
 
-  private get items() { return this.reading.items; }
+  /** The first frame of the frames the working score's cuts are edited among: the one the screen starts in, or where a press last went down. */
+  private get workFrom(): number {
+    const w = this.workAt;
+    return w && w.first === this.pager.first ? w.from : this.pager.doc.editedFrames(this.pager.first).from;
+  }
 
-  /** The score being written on and cut: the working item's, once open; undefined while it opens or when it can't be. */
-  private get current(): OpenScore | undefined { return this.pager.working; }
+  /** The score being written on and cut: the working frames', once open; undefined while it opens or when it can't be. */
+  private get current(): OpenScore | undefined { return this.scores.get(this.pager.doc.scoreAt(this.workFrom)); }
   private get state(): State { return this.current!.state; }
   private get aspects(): Aspects { return this.current!.aspects; }
   private get draw(): DrawPage { return this.current!.draw!; }
   private get drawProgressive(): DrawProgressive { return this.current!.drawProgressive!; }
 
   private syncBar() {
-    const cur = this.current;
+    const cur = this.current, doc = this.pager.doc;
     this.desk.sync();
     this.toolbar.sync({
       open: !!cur,
@@ -408,9 +392,9 @@ class Reader {
       canRedo: this.changes.canRedo,
       advance: advance(),
       // Not offered for a setlist with an entry whose layout isn't known (a password not given, a locked folder).
-      continuous: this.reading.setlistId && this.pager.canContinue() ? !!this.reading.setlist?.continuous : undefined,
+      continuous: doc.continuous === 'off' || doc.continuous === 'on' ? doc.continuous === 'on' : undefined,
     });
-    this.scope.hidden = this.reading.what.kind === 'score' || !this.editor.enabled;
+    this.scope.hidden = isScoreAlone(doc, this.pager.first) || !this.editor.enabled;
     this.root.classList.toggle('writing', this.desk.active !== 'hand');
     this.root.classList.toggle('editing', this.editor.enabled);
     this.barResized();
@@ -469,49 +453,42 @@ class Reader {
   }
 
   private showTitle() {
-    const it = this.items[this.pager.k], cur = this.pager.current;
-    if (this.reading.what.kind === 'excerpt' && cur) this.toolbar.title.textContent = `${this.reading.excerptName(this.pager.k, cur.state.score, cur.aspects)} · ${it.title}`;
-    else if (!this.reading.setlistId) this.toolbar.title.textContent = it.title;
-    else showSetlistTitle(this.toolbar.title, this.pager.k, this.items.length, it.title);
+    showTitle(this.toolbar.title, this.pager.doc.title(this.pager.first));
   }
 
   private showCard() {
-    if (this.reading.setlistId) this.card.show(this.pager.k, this.items.length, this.items[this.pager.k].title);
+    const { position, title } = this.pager.doc.title(this.pager.first);
+    if (position) this.card.show(position.n - 1, position.of, title);
   }
 
   /** The setlist is read as one score, or by score: the reader lands on the first frame it was showing, in the entry it was in. Not an undo step. */
-  private toggleContinuous() {
-    const setlist = this.reading.setlist;
-    if (!setlist) return;
-    const k = this.pager.k, first = this.screen.slots[0];
-    // The cut of the first frame on the screen, when it has one (a placeholder has none).
-    const at = first && first.k === k ? first.frame.items[0]?.cut.id : undefined;
-    this.reading.setMode(!setlist.continuous);
-    void this.pager.goTo(k, at ?? 'first');
+  private async toggleContinuous() {
+    const doc = this.pager.doc, spot = doc.spot(this.pager.first);
+    await this.pager.go(await doc.replacement(spot, doc.continuous !== 'on'), spot);
   }
 
-  /** Writing and cutting go to item k's score from now on; the selection ends with the change. */
-  private setWork(k: number) {
-    if (k === this.pager.work) return;
+  /** Writing and cutting go to the score of the frames edited from frame `from` from now on; the selection ends with the change. */
+  private setWork(from: number) {
+    if (from === this.workFrom) return;
     this.desk.deselect();
-    this.pager.setWork(k);
+    this.workAt = { from, first: this.pager.first };
     this.syncBar();
   }
 
   /** The cut editor's tabs on every frame on the screen, each in its own score. */
   private decorate(preview?: Frame[]) {
-    const work = this.pager.work;
-    this.editor.decorate(this.screen.slots.filter((s) => !s.part), (k) => {
-      const score = this.scores.get(this.items[k].scoreId);
-      return { frames: k === work && preview ? preview : this.pager.itemFrames(k), state: score!.state, aspects: score!.aspects, working: k === work };
+    const work = this.workFrom, doc = this.pager.doc;
+    this.editor.decorate(this.screen.slots.filter((s) => !s.part), (from) => {
+      const score = this.scores.get(doc.scoreAt(from));
+      return { frames: from === work && preview ? preview : doc.editedFrames(from).frames, state: score!.state, aspects: score!.aspects, working: from === work };
     }, !!preview);
   }
 
   /** While a cut is dragged: show it with the layout frozen, the music being cut away hatched. */
   private preview(s: State | null, frames: Frame[] | null, hatches?: Hatches) {
-    const k = this.pager.work, all = frames ?? this.pager.itemFrames(k);
+    const from = this.workFrom, all = frames ?? this.pager.doc.editedFrames(from).frames;
     this.closeUp.drop();
-    this.screen.redraw(k, all, s ?? this.state, hatches);
+    this.screen.redraw(from, all, s ?? this.state, hatches);
     this.decorate(frames ?? undefined);
   }
 

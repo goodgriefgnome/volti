@@ -75,21 +75,6 @@ export interface OpenScore {
   readable?: boolean;
 }
 
-/** A score in the order read: the score itself, or one entry of a setlist. */
-export interface Item {
-  scoreId: string;
-  title: string;
-  /** Missing when the score isn't in the library. */
-  original?: SourceFile;
-  entryId?: string;
-  /** Can't be opened: no file, or none that can be read. */
-  missing?: boolean;
-  /** No file in the library, so its saved pages are all it can show. */
-  fileGone?: boolean;
-  /** Its file is in the scores folder, which Volti may not read until access is allowed again. */
-  needsAccess?: boolean;
-}
-
 /** A score opened: its pages to draw, and its state. The pages are closed again when its state can't be loaded. */
 export async function openScore(id: string, original: SourceFile | undefined, ask: boolean, askAccess = false): Promise<OpenScore> {
   const { draw, drawProgressive, aspects, readable, close } = await openPages(id, original, ask, askAccess);
@@ -102,59 +87,67 @@ export async function openScore(id: string, original: SourceFile | undefined, as
   }
 }
 
+/** How a score stands: open, opening, or why it can't be opened (nothing for one not tried yet). */
+export type ScoreStatus = 'open' | 'opening' | 'missing' | 'needsAccess';
+
 /** The scores being read, each opened when first needed, with its original open only near the one being read. */
 export class OpenScores {
   private scores = new Map<string, OpenScore>();
   private opening = new Map<string, Promise<OpenScore | null>>();
+  /** The scores found unreadable: no file and no saved pages, or a file Volti may not read until access is allowed. */
+  private failed = new Map<string, 'missing' | 'needsAccess'>();
   /** The reader has closed: an original that finishes opening now is closed again. */
   closed = false;
   /** Called when a score finishes opening. */
   onOpened?: (scoreId: string) => void;
 
-  constructor(private items: readonly Item[], first: OpenScore | null) {
+  /** `originalOf` gives a score's file in the library; none when it is gone. */
+  constructor(private originalOf: (scoreId: string) => SourceFile | undefined, first: OpenScore | null) {
     if (first) this.scores.set(first.id, first);
   }
 
   get(scoreId: string): OpenScore | undefined { return this.scores.get(scoreId); }
 
-  /** Take a score opened elsewhere, as when the reader turns to another score. */
-  adopt(s: OpenScore) {
-    const old = this.scores.get(s.id);
-    if (old && old !== s) drop(old);
-    this.scores.set(s.id, s);
+  /** How the score stands; undefined for one not tried yet, or dropped. */
+  status(scoreId: string): ScoreStatus | undefined {
+    if (this.scores.get(scoreId)?.draw) return 'open';
+    return this.failed.get(scoreId) ?? (this.opening.has(scoreId) ? 'opening' : undefined);
   }
 
+  /** The score's file is not in the library: only its saved pages can be shown. */
+  fileGone(scoreId: string): boolean { return !this.originalOf(scoreId); }
+
   /**
-   * Open item k's score, or find that it can't be. Only with `ask` (the score is being turned to,
-   * not opened ahead of time) is a PDF's password asked for; one that can't be opened without it
-   * then waits for that.
+   * Open the score, or find that it can't be. Only with `ask` (the score is being turned to, not
+   * opened ahead of time) is a PDF's password asked for; one that can't be opened without it then
+   * waits for that. `askAccess` (a tap that opens it) asks for access to the scores folder too.
    */
-  ensure(k: number, ask = false): Promise<OpenScore | null> {
-    const it = this.items[k];
-    if (!it || it.missing || it.needsAccess) return Promise.resolve(null);
-    const have = this.scores.get(it.scoreId);
+  ensure(scoreId: string, ask = false, askAccess = false): Promise<OpenScore | null> {
+    if (this.failed.has(scoreId)) return Promise.resolve(null);
+    const have = this.scores.get(scoreId);
     if (have?.draw) return Promise.resolve(have);
-    let p = this.opening.get(it.scoreId);
+    let p = this.opening.get(scoreId);
     if (!p) {
-      p = this.open(it, it.original, ask).catch((e) => {
+      p = this.open(scoreId, ask, askAccess).catch((e) => {
         if (e instanceof PasswordNotGiven && !ask) return null;
         // Not lost, only not readable until access to the scores folder is allowed again.
         const locked = e instanceof NoAccess;
         if (!locked && !(e instanceof FileGone)) console.error(e);
-        for (const x of this.items) if (x.scoreId === it.scoreId) x[locked ? 'needsAccess' : 'missing'] = true;
+        this.failed.set(scoreId, locked ? 'needsAccess' : 'missing');
         return null;
-      }).finally(() => this.opening.delete(it.scoreId));
-      this.opening.set(it.scoreId, p);
+      }).finally(() => this.opening.delete(scoreId));
+      this.opening.set(scoreId, p);
     }
     // Opened ahead of time without asking for a password: ask now.
-    return ask ? p.then((s) => s ?? (it.missing ? null : this.ensure(k, true))) : p;
+    return ask ? p.then((s) => s ?? (this.failed.has(scoreId) ? null : this.ensure(scoreId, true, askAccess))) : p;
   }
 
-  private async open(it: Item, original: SourceFile | undefined, ask: boolean): Promise<OpenScore> {
-    if (!this.scores.has(it.scoreId)) {
-      const s = await openScore(it.scoreId, original, ask);
+  private async open(id: string, ask: boolean, askAccess: boolean): Promise<OpenScore> {
+    const original = this.originalOf(id);
+    if (!this.scores.has(id)) {
+      const s = await openScore(id, original, ask, askAccess);
       if (this.closed) { s.close?.(); throw new Error('Closed'); }
-      const have = this.scores.get(it.scoreId);
+      const have = this.scores.get(id);
       if (have) {
         drop(have); // opened by another meanwhile
         have.draw = s.draw; have.drawProgressive = s.drawProgressive; have.readable = s.readable; have.close = s.close;
@@ -164,17 +157,17 @@ export class OpenScores {
       this.onOpened?.(s.id);
       return s;
     }
-    const { draw, drawProgressive, aspects, readable, close } = await openPages(it.scoreId, original, ask);
+    const { draw, drawProgressive, aspects, readable, close } = await openPages(id, original, ask, askAccess);
     if (this.closed) { close?.(); throw new Error('Closed'); }
     try {
-      const have = this.scores.get(it.scoreId);
+      const have = this.scores.get(id);
       if (have) {
         drop(have); // opened by another meanwhile
         have.draw = draw; have.drawProgressive = drawProgressive; have.readable = readable; have.close = close;
         return have;
       }
-      const { state } = await loadScore(it.scoreId, aspects);
-      const s: OpenScore = { id: it.scoreId, original, aspects, state, draw, drawProgressive, readable, close };
+      const { state } = await loadScore(id, aspects);
+      const s: OpenScore = { id, original, aspects, state, draw, drawProgressive, readable, close };
       this.scores.set(s.id, s);
       this.onOpened?.(s.id);
       return s;
@@ -186,17 +179,17 @@ export class OpenScores {
 
   /** Access to the scores folder was allowed: open the scores again, now from their PDFs too. */
   accessAllowed() {
-    for (const it of this.items) it.needsAccess = false;
+    for (const [id, why] of this.failed) if (why === 'needsAccess') this.failed.delete(id);
     for (const s of this.scores.values()) drop(s);
   }
 
-  /** Keep the scores of the items `keep`, open those of `ahead` ahead of time, and close the originals of scores further away. */
-  keepNear(keep: readonly number[], ahead: readonly number[]) {
-    const near = new Set(keep.map((i) => this.items[i]?.scoreId));
+  /** Keep the scores `keep`, open those of `ahead` ahead of time, and close the originals of scores further away. */
+  keepNear(keep: readonly string[], ahead: readonly string[]) {
+    const near = new Set(keep);
     for (const s of this.scores.values()) {
       if (!near.has(s.id)) drop(s);
     }
-    for (const i of ahead) if (i >= 0 && i < this.items.length) void this.ensure(i);
+    for (const id of ahead) void this.ensure(id);
   }
 
   destroy() {

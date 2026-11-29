@@ -5,7 +5,7 @@ import type { ExportPart } from '../export/pdf';
 import type { SourceFile } from '../originals/types';
 import type { Excerpt } from '../scores/excerpts';
 import type { Frame } from '../scores/frames';
-import type { LiveSetlists, Undo } from '../setlists/live';
+import type { LiveSetlists } from '../setlists/live';
 import type { Known } from '../setlists/layout';
 import type { MenuItem } from '../ui/overlay';
 import type { LastRead } from './_last-read';
@@ -33,6 +33,9 @@ export interface TitleRow {
   /** In a setlist, move the entry to place `to`. */
   move?(to: number): void;
 }
+
+/** Whether `doc` is a score read on its own at frame `i`, with the library's other scores to go on to. */
+export const isScoreAlone = (doc: ReaderDocument, i: number): boolean => doc.continuous === 'none' && doc.excerptAt(i) === undefined;
 
 export interface ReaderDocument {
   /** Its frames, laid out (as `relay` last did). */
@@ -83,8 +86,6 @@ export interface DocumentHost {
   access(): Promise<boolean>;
   /** A score opened, asking for its password if need be; null when it can't be. */
   open(scoreId: string): Promise<OpenScore | null>;
-  /** The undo step a menu's change makes. */
-  record(step: Undo): void;
   /** Show the title menu again, after a dialog that came from it. */
   titleMenu(): void;
   /** Put away the cut editor's menus and dialogs. */

@@ -41,7 +41,7 @@ export function pack(cuts: readonly Cut[], aspects: Aspects): Frame[] {
 }
 
 /** Lay cuts out on the frames they were on, without reflowing: how a drag shows while it happens. */
-export function freeze(frames: Frame[], cuts: readonly Cut[], aspects: Aspects): Frame[] {
+export function freeze(frames: readonly Frame[], cuts: readonly Cut[], aspects: Aspects): Frame[] {
   const at = new Map(cuts.map((c, index) => [c.id, index]));
   return frames.map((f) => {
     const items: Placed[] = [];
@@ -64,7 +64,7 @@ export const frameOf = (frames: readonly Frame[], id: string) => frames.findInde
  * The room left on the frame before frame `n`, in page widths, when it is more than ROOM_CUE
  * of the frame; otherwise null. It is shown as a faint shading at the top of frame n.
  */
-export function roomBefore(frames: Frame[], n: number): number | null {
+export function roomBefore(frames: readonly Frame[], n: number): number | null {
   const prev = frames[n - 1];
   // Music can't move up onto a frame of another shape.
   if (!prev || !frames[n]?.items.length || !_sameShape(prev.aspect, frames[n].aspect)) return null;

@@ -35,6 +35,12 @@ export class ContinuousDocument implements ReaderDocument {
   /** The first frame of entry `k`. */
   private startOf(k: number): number { return k > 0 ? this.ends[k - 1] : 0; }
 
+  /** The first frame of the entry with this id; undefined when there is none. */
+  startOfEntry(entryId: string): number | undefined {
+    const k = this.infos.findIndex((e) => e.entry.id === entryId);
+    return k < 0 ? undefined : this.startOf(k);
+  }
+
   frames() { return this.list; }
 
   scoreAt(i: number) { return this.infos[this.entryAt(i)]?.entry.scoreId ?? ''; }

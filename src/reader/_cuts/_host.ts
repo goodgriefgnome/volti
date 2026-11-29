@@ -18,8 +18,8 @@ export interface EditorHost extends ReaderView {
   /** Forget the tap or swipe that started with this pointer. */
   cancelGesture(): void;
   say(text: string): void;
-  /** Work on item k's score from now on: continuous, a tab of another entry's frame was used. */
-  work(k: number): void;
+  /** Work on the score of the frames edited from frame `from` from now on: continuous, a tab of another entry's frame was used. */
+  work(from: number): void;
   /** Something the toolbar shows may have changed. */
   changed(): void;
 }

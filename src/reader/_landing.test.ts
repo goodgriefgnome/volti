@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { A4, cut } from '../scores/testing';
 import { pack } from '../scores/frames';
-import { afterEdit, relistTarget, sameLayout } from './_landing';
-import type { Item } from './_open-scores';
+import { afterEdit, sameLayout } from './_landing';
 
 const aspects = [A4, A4, A4, A4];
 const framesOf = (cuts: ReturnType<typeof cut>[]) => pack(cuts, aspects);
@@ -44,19 +43,5 @@ describe('afterEdit', () => {
   it('brings a frame past the new end back to the last', () => {
     const after = framesOf([cuts[0], cuts[1]]);
     expect(afterEdit(before, after, 3, 3)).toEqual({ kind: 'show', frame: 1, place: 'keep' });
-  });
-});
-
-describe('relistTarget', () => {
-  const items: Item[] = ['a', 'b', 'c'].map((id) => ({ scoreId: id, title: id, entryId: `e-${id}` }));
-  it('is the same entry when it is still the one read', () => {
-    expect(relistTarget(items, 'e-b', 'e-b', 0)).toEqual({ k: 1, same: true });
-  });
-  it('is the entry\'s new index, not the same, when it was not the one read', () => {
-    expect(relistTarget(items, 'e-c', 'e-a', 0)).toEqual({ k: 2, same: false });
-  });
-  it('falls back to the place, and to the last item when it is past the end', () => {
-    expect(relistTarget(items, 'e-gone', 'e-a', 1)).toEqual({ k: 1, same: false });
-    expect(relistTarget(items, undefined, 'e-a', 7)).toEqual({ k: 2, same: false });
   });
 });

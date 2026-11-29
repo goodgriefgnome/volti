@@ -13,8 +13,8 @@ import { pageLabel, passShown, type Edge, type EditorHost } from './_host';
 import { openContext, tabMenu } from './_menus';
 
 type Drag =
-  | { kind: 'edge'; pointer: number; id: string; edge: Edge; y0: number; orig: Cut; range: [number, number]; perUnit: number; before: State; frames: Frame[]; moved: boolean; current: State; tab: Element }
-  | { kind: 'pad'; pointer: number; id: string; y0: number; orig: number; perUnit: number; before: State; frames: Frame[]; moved: boolean; current: State; tab: Element };
+  | { kind: 'edge'; pointer: number; id: string; edge: Edge; y0: number; orig: Cut; range: [number, number]; perUnit: number; before: State; frames: readonly Frame[]; moved: boolean; current: State; tab: Element }
+  | { kind: 'pad'; pointer: number; id: string; y0: number; orig: number; perUnit: number; before: State; frames: readonly Frame[]; moved: boolean; current: State; tab: Element };
 
 const LONG_PRESS_MS = 500;
 const PRESS_SLOP = 6;
@@ -53,15 +53,15 @@ export class CutEditor {
   /* ---------- the tabs and shading over each frame ---------- */
 
   /**
-   * Tabs and shading over each of `slots`' frames. `of(k)` gives what an item has: its frames,
+   * Tabs and shading over each of `slots`' frames. `of(from)` gives what the frames edited together from frame `from` have: their frames,
    * its state and aspects, and whether it is the one being worked on (the only one a drag is in).
    */
-  decorate(slots: FrameSlot[], of: (k: number) => { frames: Frame[]; state: State; aspects: Aspects; working: boolean }, dragging = false) {
+  decorate(slots: FrameSlot[], of: (from: number) => { frames: readonly Frame[]; state: State; aspects: Aspects; working: boolean }, dragging = false) {
     for (const s of slots) { s.ui?.remove(); s.ui = undefined; }
     if (!this.enabled) return;
     const d = this.drag;
     for (const slot of slots) {
-      const { frames, state, aspects, working } = of(slot.k);
+      const { frames, state, aspects, working } = of(slot.from);
       const cuts = (working && d?.current ? d.current : state).score.cuts;
       const now = new Map(cuts.map((c) => [c.id, c]));
       const f = frames[slot.index];
@@ -81,7 +81,7 @@ export class CutEditor {
         // While dragging, the cut is drawn with all the music it had or has; its tabs sit at its edges now.
         const c = now.get(p.cut.id) ?? p.cut, a = aspects[c.page];
         const y = (v: number) => p.top + (v - p.cut.y0) * a;
-        ui.append(this.tab(slot.k, state.score, c, 'top', at(y(c.y0))), this.tab(slot.k, state.score, c, 'bottom', at(y(c.y1))));
+        ui.append(this.tab(slot.from, state.score, c, 'top', at(y(c.y0))), this.tab(slot.from, state.score, c, 'bottom', at(y(c.y1))));
       }
 
       const first = f.items[0], c = now.get(first.cut.id) ?? first.cut;
@@ -90,7 +90,7 @@ export class CutEditor {
         line.style.top = at(first.top);
         ui.append(line);
       }
-      ui.append(this.tab(slot.k, state.score, c, 'pad', at(first.top)));
+      ui.append(this.tab(slot.from, state.score, c, 'pad', at(first.top)));
       slot.box.append(ui);
       slot.ui = ui;
     }

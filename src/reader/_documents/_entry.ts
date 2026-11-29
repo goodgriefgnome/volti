@@ -16,6 +16,8 @@ import { entryInfos, entryParts, entrySpot, setlistExport, type EntryInfo } from
 
 export class EntryDocument implements ReaderDocument {
   private info: EntryInfo | undefined;
+  /** Where the entry was last, to read the one now there when it is removed. */
+  private lastIndex = 0;
   private list: Frame[] = [];
 
   constructor(readonly ctx: DocumentContext, readonly setlistId: string, readonly entryId: string) {
@@ -84,13 +86,16 @@ export class EntryDocument implements ReaderDocument {
   }
 
   async replacement(spot: LastRead | undefined, continuous: boolean): Promise<ReaderDocument> {
-    return replaceSetlistDocument(this.ctx, this.setlistId, spot, continuous, this.entryId);
+    const s = this.setlist;
+    const here = s?.entries.some((e) => e.id === this.entryId) ? this.entryId : s?.entries[Math.min(this.lastIndex, s.entries.length - 1)]?.id ?? this.entryId;
+    return replaceSetlistDocument(this.ctx, this.setlistId, spot, continuous, here);
   }
 
   relay() {
     const s = this.setlist;
     this.info = s && entryInfos(this.ctx, s).find((e) => e.entry.id === this.entryId);
     this.list = this.info?.frames ?? [];
+    if (this.info) this.lastIndex = this.info.index;
   }
 
   titleHeading() { return this.setlist?.title ?? ''; }

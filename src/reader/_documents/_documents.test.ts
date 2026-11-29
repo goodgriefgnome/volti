@@ -197,3 +197,20 @@ describe('the title menu', () => {
     expect(doc.titleHeading()).toBe('Gig');
   });
 });
+
+describe('an entry removed while read', () => {
+  it('is replaced by the entry now at its place, else the last', async () => {
+    const a = file('a'), b = file('b'), c = file('c'), s = setlistOf('Gig', 'a', 'b', 'c');
+    const ctx = context({ files: [a, b, c], setlists: [s] });
+    const doc = new EntryDocument(ctx, s.id, s.entries[1].id);
+    ctx.live.change([{ ...s, entries: [s.entries[0], s.entries[2]] }]);
+    doc.relay();
+    expect(doc.frames()).toHaveLength(0);
+    const to = await doc.replacement(undefined, false);
+    expect((to as EntryDocument).entryId).toBe(s.entries[2].id);
+    const last = new EntryDocument(ctx, s.id, s.entries[2].id);
+    ctx.live.change([{ ...s, entries: [s.entries[0]] }]);
+    last.relay();
+    expect(((await last.replacement(undefined, false)) as EntryDocument).entryId).toBe(s.entries[0].id);
+  });
+});

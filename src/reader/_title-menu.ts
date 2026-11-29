@@ -1,79 +1,12 @@
 // The menu under the reader's title: what can be read, listed next to what is read, and the
-// controls that change that list (move, change and remove an entry of a setlist; add, change and
-// delete a score's named excerpts). Opened by the title; it comes back after the dialogs it opens.
+// controls that change that list (move, change and remove an entry of a setlist; change and
+// delete a score's named excerpts). The document gives the rows (_document.ts); this shows them.
 
-import { canvasesOf } from '../page-cache/cache';
-import { addNamedExcerpt, changeNamedExcerpt, deleteNamedExcerpt, type NamedExcerptHost } from '../dialogs/named-excerpts';
-import { askPasswordsOf } from '../dialogs/passwords';
-import { openAddScores } from '../dialogs/add-scores';
-import { openExcerptPicker } from '../dialogs/excerpt-picker';
-import { openScore } from '../dialogs/open-score';
-import type { ExcerptSource } from '../dialogs/thumbnail-strip';
-import { titleOf } from '../originals/path-utils';
-import { ends, sameExcerpt, sortedExcerpts } from '../scores/excerpts';
-import type { NamedExcerpt, Score } from '../scores/model';
-import { loadSavedScore, saveScore } from '../scores/store';
-import { addEntries, moveEntry, withSetlist } from '../setlists/model';
-import { saveLastAddedTo } from '../setlists/store';
-import { button, dpr, el, GRIP, icon, plural } from '../ui/dom';
+import { button, GRIP, icon } from '../ui/dom';
 import { dragToReorder } from '../ui/drag-reorder';
-import { buttonRow, closeOverlay, overlayOpen, showDialog, showMenu, whenOverlayCloses } from '../ui/overlay';
-import type { OpenScore } from './_open-scores';
-import type { MenusHost } from './_toolbar-menus';
-import { failed, failedOnce } from '../ui/failure';
-
-/** One row of the title menu. */
-export interface TitleRow {
-  label: string;
-  /** What the row is called in the labels of its buttons: the score's title, or the excerpt's name. */
-  name: string;
-  current: boolean;
-  go(): void;
-  /** The swap button: pick other cuts (and, for an excerpt, another name). */
-  change?(): void;
-  /** The bin. */
-  remove?(): void;
-  /** In a setlist, the entry's place in it, which its grip moves from. */
-  index?: number;
-}
-
-/** " · Kyrie" or " · Pages 2–3" for an entry that plays an excerpt of a score that is open; otherwise nothing. */
-function itemSuffix(h: MenusHost, k: number): string {
-  const cur = h.open(k);
-  const label = cur && h.reading.excerptName(k, cur.state.score, cur.aspects);
-  return label ? ` · ${label}` : '';
-}
-
-/** The rows: a setlist's entries, or Whole score and the score's named excerpts. */
-export function _titleRows(h: MenusHost): TitleRow[] {
-  const { reading } = h;
-  if (reading.what.kind === 'setlist') {
-    return reading.items.map((it, k) => ({
-      label: `${k + 1}. ${it.title}${itemSuffix(h, k)}`,
-      name: it.title,
-      current: k === h.k(),
-      go: () => h.goTo(k),
-      change: () => void changeEntry(h, k),
-      remove: () => confirmRemove(h, k),
-      index: k,
-    }));
-  }
-  const rows: TitleRow[] = [{ label: 'Whole score', name: 'whole score', current: reading.what.kind === 'score', go: () => h.readWhole() }];
-  const cur = h.open(h.k());
-  if (!cur) return rows;
-  const score = cur.state.score, read = reading.what.kind === 'excerpt' ? reading.what.excerpt : undefined;
-  for (const x of sortedExcerpts(score)) {
-    rows.push({
-      label: x.name,
-      name: x.name,
-      current: !!read && sameExcerpt(score.cuts, x, read),
-      go: () => h.playExcerpt(ends(x)),
-      change: () => void changeNamed(h, x),
-      remove: () => askToDeleteNamedExcerpt(h, x),
-    });
-  }
-  return rows;
-}
+import { closeOverlay, showMenu } from '../ui/overlay';
+import { el } from '../ui/dom';
+import type { TitleRow } from './_document';
 
 const SWAP = 'M4 8h15l-4-4M20 16H5l4 4';
 const BIN = 'M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12';
@@ -87,26 +20,19 @@ function iconButton(cls: string, d: string, label: string, run?: () => void): HT
   return b;
 }
 
-/** Show the title menu below the title. */
-export function showTitleMenu(h: MenusHost) {
-  const { reading } = h, inSetlist = reading.what.kind === 'setlist';
-  const heading = reading.setlist?.title ?? reading.items[0].title;
+/** Show the title menu below `anchor`: `rows` under `heading`, and the + that does `add`. */
+export function showTitleMenu(anchor: HTMLElement, heading: string, rows: readonly TitleRow[], add: { label: string; run(): void } | null) {
   const list = el('div', 'title-list');
-  for (const row of _titleRows(h)) {
+  for (const row of rows) {
+    const inSetlist = row.index !== undefined;
     const li = el('div', 'title-row');
     if (row.current) { li.classList.add('current'); li.setAttribute('aria-current', 'true'); }
-    if (row.index !== undefined) {
+    if (row.index !== undefined && row.move) {
       const grip = button('', () => {}, 'grip quiet icon-button');
       grip.append(icon(GRIP));
       grip.setAttribute('aria-label', `Move ${row.name}`);
-      const i = row.index;
-      dragToReorder(grip, li, list, i, (to) => {
-        const s = reading.setlist;
-        if (!s) return;
-        h.live.change(withSetlist(h.live.all, moveEntry(s, i, to)));
-        h.relisted(reading.items[h.k()]?.entryId);
-        showTitleMenu(h);
-      });
+      const move = row.move;
+      dragToReorder(grip, li, list, row.index, (to) => move(to));
       li.append(grip);
     }
     const go = button(row.label, () => { closeOverlay(); row.go(); }, 'go row-button');
@@ -116,182 +42,11 @@ export function showTitleMenu(h: MenusHost) {
     if (row.remove) li.append(iconButton('bin', BIN, inSetlist ? `Remove ${row.name} from setlist` : `Delete ${row.name}`, row.remove));
     list.append(li);
   }
-  const add = button('+', () => { closeOverlay(); if (inSetlist) void addScores(h); else void addNamed(h); }, 'menu-action quiet icon-button');
-  const addLabel = inSetlist ? 'Add scores…' : 'Add excerpt…';
-  add.setAttribute('aria-label', addLabel);
-  add.title = addLabel;
-  showMenu(h.toolbar.anchor('title'), heading, [list], undefined, add);
-}
-
-/** What `reopenAfter` gives back: ways to say the menu should wait for, or not come back at all. */
-interface Reopen {
-  /** The menu comes back only once `p` is done (the reader has gone to the entry it will show). */
-  after(p: Promise<unknown>): void;
-  /** The menu doesn't come back (the reader is leaving). */
-  cancel(): void;
-}
-
-/** Open the title menu again once the dialog opened now closes, unless another took its place. */
-function reopenAfter(h: MenusHost): Reopen {
-  let wait: Promise<unknown> = Promise.resolve(), cancelled = false;
-  whenOverlayCloses(() => setTimeout(() => {
-    void wait.then(() => { if (!cancelled && !overlayOpen()) showTitleMenu(h); });
-  }));
-  return { after: (p) => { wait = p; }, cancel: () => { cancelled = true; } };
-}
-
-/** An open score's pages, for the excerpt picker. */
-function source(cur: OpenScore): ExcerptSource {
-  return { state: cur.state, aspects: cur.aspects, pages: (p, w) => canvasesOf(cur.drawProgressive!(p + 1, Math.round(w * dpr()))) };
-}
-
-/** Changing the open score's named excerpts from the reader, saved with the score. */
-function excerptHost(h: MenusHost, cur: OpenScore): NamedExcerptHost {
-  return {
-    setlists: h.live.all,
-    aspects: cur.aspects,
-    save: (score, setlists) => {
-      cur.state = { ...cur.state, score };
-      if (setlists) h.live.change(setlists);
-      h.live.saveScore(cur);
-      h.retitle();
-    },
-    say: (t) => h.say(t),
-  };
-}
-
-/** Change which of the score's cuts entry `k` plays. */
-async function changeEntry(h: MenusHost, k: number) {
-  const { reading } = h, it = reading.items[k];
-  if (!(await h.access())) { showTitleMenu(h); return; }
-  const cur = await h.ensure(k), entry = reading.entry(k);
-  if (!cur?.draw || !entry) {
-    h.say(`Could not open “${it.title}”.`);
-    showTitleMenu(h);
-    return;
+  let plus: HTMLButtonElement | undefined;
+  if (add) {
+    plus = button('+', () => { closeOverlay(); add.run(); }, 'menu-action quiet icon-button');
+    plus.setAttribute('aria-label', add.label);
+    plus.title = add.label;
   }
-  openExcerptPicker({
-    ...source(cur),
-    question: `Which part of “${it.title}” does entry ${k + 1} play?`,
-    verb: 'This entry plays',
-    named: true,
-    excerpt: entry,
-    done: (excerpt) => {
-      reading.play(k, excerpt);
-      // The score too: one opened for the first time isn't saved yet, and the excerpt names its cuts.
-      h.live.saveScore(cur);
-      if (k === h.k()) h.replay(); else void h.relisted(reading.items[h.k()]?.entryId);
-    },
-  });
-  reopenAfter(h);
-}
-
-/** Ask before taking entry `k` out of the setlist. */
-function confirmRemove(h: MenusHost, k: number) {
-  const { reading } = h, s = reading.setlist, it = reading.items[k];
-  if (!s || !it) return;
-  const d = showDialog(`Remove “${it.title}” from “${s.title}”?`);
-  const again = reopenAfter(h);
-  d.append(buttonRow(button('Cancel', closeOverlay), button('Remove', () => { closeOverlay(); removeEntry(h, k, again); }, 'danger')));
-}
-
-/**
- * Take entry `k` out of the setlist. Removing the entry being read reads the next (or the one
- * before); with none left, back to the library. With Undo.
- */
-function removeEntry(h: MenusHost, k: number, again: Reopen) {
-  const { reading } = h, s = reading.setlist, e = reading.entry(k);
-  if (!s || !e) return;
-  const title = reading.items[k].title, at = s.entries.indexOf(e), wasRead = k === h.k();
-  const readId = reading.items[h.k()]?.entryId;
-  h.live.change(withSetlist(h.live.all, { ...s, entries: s.entries.filter((x) => x !== e) }));
-  again.after(wasRead ? h.relisted(undefined, at) : h.relisted(readId));
-  if (!reading.setlist?.entries.length) { again.cancel(); return; }
-  h.say(`Removed “${title}” from “${s.title}”.`, ['Undo', () => {
-    const now = reading.setlist;
-    if (!now) return;
-    const entries = [...now.entries];
-    entries.splice(Math.min(at, entries.length), 0, e);
-    h.live.change(withSetlist(h.live.all, { ...now, entries }));
-    void h.relisted(wasRead ? e.id : readId);
-  }]);
-}
-
-/** Add scores to the end of the setlist read, as from the library. */
-async function addScores(h: MenusHost) {
-  const { reading } = h, originals = h.library;
-  // The scores as saved: a preview opens them from there.
-  await h.live.flush();
-  const saved = await Promise.all(originals.map((o) => loadSavedScore(o.id)));
-  const s = reading.setlist;
-  if (!s) { showTitleMenu(h); return; }
-  openAddScores({
-    setlist: s,
-    originals,
-    saved: new Map(saved.filter((x): x is Score => !!x).map((x) => [x.id, x])),
-    askPasswords: (files) => void askPasswordsOf(files),
-    open: (o) => openScore(o).catch((e) => {
-      h.say(failed('open', e, titleOf(o.path)));
-      return null;
-    }),
-    add: (entries, scores) => {
-      const now = reading.setlist;
-      if (!now) return;
-      // The scores excerpts were picked from too, so the excerpts and the cuts they name agree.
-      for (const x of scores) void saveScore(x.state).catch((e) => h.say(failed('save the excerpts picked', e)));
-      h.live.change(withSetlist(h.live.all, addEntries(now, entries)));
-      void saveLastAddedTo(now.id).catch((e) => failedOnce('save the setlist last added to', e));
-      void h.relisted(reading.items[h.k()]?.entryId);
-      h.say(`Added ${plural(entries.length, 'score')} to “${now.title}”.`);
-    },
-  });
-  reopenAfter(h);
-}
-
-/** Name part of the score, in the excerpt picker. */
-async function addNamed(h: MenusHost) {
-  if (!(await h.access())) { showTitleMenu(h); return; }
-  const cur = h.open(h.k());
-  if (!cur?.draw) { showTitleMenu(h); return; }
-  addNamedExcerpt(source(cur), h.reading.items[0].title, excerptHost(h, cur));
-  reopenAfter(h);
-}
-
-/** Change the name and the cuts of a named excerpt, following it if it is the one read. */
-async function changeNamed(h: MenusHost, x: NamedExcerpt) {
-  if (!(await h.access())) { showTitleMenu(h); return; }
-  const cur = h.open(h.k());
-  if (!cur?.draw) { showTitleMenu(h); return; }
-  const { reading } = h, read = reading.what.kind === 'excerpt' ? reading.what.excerpt : undefined;
-  const isRead = !!read && sameExcerpt(cur.state.score.cuts, x, read);
-  changeNamedExcerpt(source(cur), x, excerptHost(h, cur), (to) => {
-    if (!isRead) return;
-    reading.play(h.k(), to);
-    h.live.saveScore(cur);
-    h.replay();
-  });
-  reopenAfter(h);
-}
-
-/**
- * Delete a named excerpt, asking first. Deleting the one being read goes on to the next of the
- * score's (or the one before); with none left, back to the library.
- */
-function askToDeleteNamedExcerpt(h: MenusHost, x: NamedExcerpt) {
-  const cur = h.open(h.k());
-  if (!cur) return;
-  const { reading } = h, host = excerptHost(h, cur), score = cur.state.score;
-  const read = reading.what.kind === 'excerpt' ? reading.what.excerpt : undefined;
-  const isRead = !!read && sameExcerpt(score.cuts, x, read);
-  const at = sortedExcerpts(score).findIndex((n) => n.name === x.name);
-  deleteNamedExcerpt(score, x, {
-    ...host,
-    save: (next, setlists) => {
-      host.save(next, setlists);
-      if (!isRead) return;
-      const left = sortedExcerpts(next), after = left[at] ?? left[at - 1];
-      if (after) h.playExcerpt(ends(after)); else { again.cancel(); h.leave(); }
-    },
-  });
-  const again = reopenAfter(h);
+  showMenu(anchor, heading, [list], undefined, plus);
 }
