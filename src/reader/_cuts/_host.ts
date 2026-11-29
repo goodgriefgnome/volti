@@ -5,21 +5,20 @@ import type { Hatches } from '../../render/draw';
 import { passesOf } from '../../scores/edits';
 import { passOf, type Cut, type Score, type State } from '../../scores/model';
 import type { Frame } from '../../scores/frames';
+import type { FrameSlot } from '../_slots';
 import type { ReaderView } from '../_view';
 
 /** What the cut editor needs from the reader. Menus are kept inside the stage. */
 export interface EditorHost extends ReaderView {
   /** Take the result of an edit: undo, save, reflow, and show the frame holding `focus`. */
-  commit(s: State, focus?: string): void;
-  /** Show a drag in progress with the layout frozen, or (null) go back to the real layout. */
-  preview(s: State | null, frames: Frame[] | null, hatches?: Hatches): void;
-  /** A page thumbnail `width` CSS pixels wide: stand-ins first, then the page itself. */
-  thumbnails(page: number, width: number): AsyncIterable<HTMLCanvasElement>;
+  commit(slot: FrameSlot, s: State, focus?: string): void;
+  /** Show a drag in progress on `slot`'s frames with the layout frozen, or (null) go back to the real layout. */
+  preview(slot: FrameSlot, s: State | null, frames: readonly Frame[] | null, hatches?: Hatches): void;
+  /** A page thumbnail of `slot`'s score, `width` CSS pixels wide: stand-ins first, then the page itself. */
+  thumbnails(slot: FrameSlot, page: number, width: number): AsyncIterable<HTMLCanvasElement>;
   /** Forget the tap or swipe that started with this pointer. */
   cancelGesture(): void;
   say(text: string): void;
-  /** Work on the score of the frames edited from frame `from` from now on: continuous, a tab of another entry's frame was used. */
-  work(from: number): void;
   /** Something the toolbar shows may have changed. */
   changed(): void;
 }

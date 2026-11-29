@@ -33,8 +33,6 @@ export interface ScreenPlan {
   idAt(i: number): string;
   /** The title of frame i's score, for the box saying why it can't be shown. */
   titleAt(i: number): string;
-  /** The index of the first frame of the frames frame i's cuts are edited among (until the editor asks the document). */
-  editedFrom(i: number): number;
   /** The first frames of the screens before and after, to draw ahead. */
   around: readonly number[];
   /** What fills the empty stretch past the last frame. */
@@ -239,15 +237,18 @@ export class Screen {
       placeBoxes([blank], [{ ...end, x, y, w, h }]);
       extra.push(blank);
     }
-    this.slotList = placeSlots(slotOn.map((x) => x.frame), slotOn.map((x) => ({ i: x.i, from: plan.editedFrom(x.i) })), slotOn.map((x) => x.box), !!slotOn.length && slotOn[slotOn.length - 1].part);
-    this.scoreOf = (i) => { const at = plan.scoreAt(i); return 'score' in at ? at.score : undefined; };
+    this.slotList = placeSlots(slotOn.map((x) => x.frame), slotOn.map((x) => x.i), slotOn.map((x) => x.box), !!slotOn.length && slotOn[slotOn.length - 1].part);
+    this.owners = new WeakMap(this.slotList.map((slot) => [slot, (plan.scoreAt(slot.i) as { score: OpenScore }).score]));
     for (const slot of this.slotList) this.draw(slot, (plan.scoreAt(slot.i) as { score: OpenScore }).score.state);
     this.put([...this.slotList.map((slot) => slot.box), ...extra], slide, plan.layout.along, stripDistance(plan.layout, this.firstFrame, plan.first));
     this.firstFrame = plan.first;
   }
 
-  /** The score of frame `i` of the screen, once open; set as the screen is placed. */
-  private scoreOf: (i: number) => OpenScore | undefined = () => undefined;
+  /** The score each slot on the screen is drawn from, as it was when the slot was placed. */
+  private owners = new WeakMap<FrameSlot, OpenScore>();
+
+  /** The score a slot on the screen is drawn from. */
+  scoreOf(slot: FrameSlot): OpenScore { return this.owners.get(slot)!; }
 
   /** The page info, the follow-up in the reader, and the pages drawn ahead and sharpened. */
   private finish(plan: ScreenPlan, sc: StripScreen, on: ReturnType<Screen['onScreen']>, list: { score: OpenScore; widths: Map<number, number>; drawing: AsyncIterator<Drawn>[]; why?: Unread }[], seq: number) {
@@ -281,7 +282,7 @@ export class Screen {
       for (let r = await drawing.next(); !r.done; r = await drawing.next()) {
         if (seq !== this.seq) { void drawing.return?.().catch(() => {}); return; }
         this.pages.get(score.id)?.set(p, r.value.canvas);
-        for (const slot of this.slotList) if (this.scoreOf(slot.i)?.id === score.id && slot.frame.items.some((i) => i.cut.page === p)) this.draw(slot, score.state);
+        for (const slot of this.slotList) if (this.owners.get(slot)?.id === score.id && slot.frame.items.some((i) => i.cut.page === p)) this.draw(slot, score.state);
       }
     } catch (e) {
       if (seq !== this.seq) return;
@@ -291,27 +292,26 @@ export class Screen {
 
   /** Draw a frame's music and ink at its current layout. */
   draw(slot: FrameSlot, s: State, hatches?: Hatches, extra?: Marking) {
-    const score = this.scoreOf(slot.i)!;
+    const score = this.scoreOf(slot);
     drawSlot(slot, this.pages.get(score.id) ?? new Map(), score.aspects, s.ink, hatches, extra);
   }
 
   drawInk(slot: FrameSlot, s: State, extra?: Marking) {
-    drawSlotInk(slot, this.scoreOf(slot.i)!.aspects, s.ink, extra);
+    drawSlotInk(slot, this.scoreOf(slot).aspects, s.ink, extra);
   }
 
   /** Each slot takes its frame from `frames`, by its index, and its ink is drawn from its score's state. */
   reframe(frames: readonly Frame[]) {
     for (const slot of this.slotList) {
       slot.frame = frames[slot.i] ?? slot.frame;
-      this.drawInk(slot, this.scoreOf(slot.i)!.state);
+      this.drawInk(slot, this.scoreOf(slot).state);
     }
   }
 
-  /** Each slot from frame `from` for `frames.length` frames takes its frame of `frames`, and is drawn from `s`: a cut dragged. */
-  redraw(from: number, frames: readonly Frame[], s: State, hatches?: Hatches) {
-    for (const slot of this.slotList) {
-      if (slot.from !== from) continue;
-      slot.frame = frames[slot.index] ?? slot.frame;
+  /** Each of `slots` takes its frame of `frames`, which start at frame `from` of the document, and is drawn from `s`: a cut dragged. */
+  redraw(slots: readonly FrameSlot[], from: number, frames: readonly Frame[], s: State, hatches?: Hatches) {
+    for (const slot of slots) {
+      slot.frame = frames[slot.i - from] ?? slot.frame;
       this.draw(slot, s, hatches);
     }
   }

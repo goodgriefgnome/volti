@@ -52,11 +52,13 @@ export class CloseUp {
 
   private async draw() {
     const signal = this.restart(), seq = this.seq;
-    const { stage } = this.host, draw = this.host.draw(), aspects = this.host.aspects();
+    const { stage } = this.host;
     const z = this.host.zoom();
     const W = stage.clientWidth, H = stage.clientHeight;
     const k = dpr() * z.s;
     for (const slot of this.host.slots()) {
+      const score = this.host.scoreOf(slot), { aspects } = score, draw = score.draw;
+      if (!draw) continue;
       const part = visiblePart(z, W, H, slot);
       if (!part) continue;
       const fw = Math.round(slot.w * k);
@@ -88,7 +90,7 @@ export class CloseUp {
       slot.closeUp?.under.remove();
       slot.closeUp?.ink.remove();
       slot.closeUp = { canvas, under, ink, W: fw, x, y };
-      drawFrameInk(ink.getContext('2d')!, slot.frame, this.host.state().ink, aspects, fw, x, y, undefined, under.getContext('2d')!);
+      drawFrameInk(ink.getContext('2d')!, slot.frame, score.state.ink, aspects, fw, x, y, undefined, under.getContext('2d')!);
       slot.box.insertBefore(canvas, slot.ui ?? null);
       slot.box.insertBefore(under, slot.ui ?? null);
       slot.box.insertBefore(ink, slot.ui ?? null);

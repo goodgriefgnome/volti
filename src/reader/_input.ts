@@ -50,10 +50,6 @@ export interface InputHost extends ToolHost {
   annotating(): boolean;
   /** Turn a page, or show or hide the toolbar. */
   act(g: Gesture): void;
-  /** Every frame on the screen, of any item: the working item's are `slots()`. */
-  allSlots(): FrameSlot[];
-  /** Work on the score of the frames edited from frame `from` from now on: a press went down on one of them. */
-  work(from: number): void;
 }
 
 /**
@@ -98,7 +94,7 @@ export class Input {
   }
 
   private slotAt(x: number, y: number): { slot: FrameSlot; rect: DOMRect } | null {
-    for (const slot of this.host.allSlots()) {
+    for (const slot of this.host.slots()) {
       const rect = slot.box.getBoundingClientRect(); // includes the zoom
       if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return { slot, rect };
     }
@@ -142,9 +138,9 @@ export class Input {
     if (overlayOpen()) { closeOverlay(); return; }
     // 2. Chrome that takes its own presses (the delete button, the typing field): no capture, no tool.
     if ((e.target as Element | null)?.closest?.('[data-own-presses]')) return;
-    // A press on a frame of another entry (continuous) is in that entry's score from the start: the tools, the tabs and the selection see it as the working item's.
-    const over = this.slotAt(e.clientX, e.clientY);
-    if (over) host.work(over.slot.from);
+    // A press on a frame of another score ends the selection: its markings are no longer the ones edited.
+    const over = this.slotAt(e.clientX, e.clientY), selected = host.selected();
+    if (over && selected && host.scoreOf(over.slot) !== host.scoreOf(selected.slot)) host.select(undefined);
     // 3. While the tool suppresses all presses (Text while typing), each one is the tool's.
     const equipped = this.tools[host.tool()];
     if (equipped.suppressions?.().allPresses) {
@@ -224,10 +220,11 @@ export class Input {
     if (sel && active.isChromeAt?.(hit.slot, fp)) return { tool: active, on: { what: 'chrome' } };
     // 2. The nearest marking some tool owns: selected, which lends its tool.
     const owner = (m: Marking) => Object.values(this.tools).find((t) => t.ownsMarking?.(m));
-    const found = markingAt(hit.slot.frame, host.state().ink, host.aspects(), [fp[0], fp[1]], SELECT_MARGIN_PX / (hit.slot.w * host.zoom().s), (m) => !!owner(m));
+    const score = host.scoreOf(hit.slot);
+    const found = markingAt(hit.slot.frame, score.state.ink, score.aspects, [fp[0], fp[1]], SELECT_MARGIN_PX / (hit.slot.w * host.zoom().s), (m) => !!owner(m));
     if (found) {
       const picked = { page: found.cut.page, cut: found.cut.id, marking: found.marking as PlacedMarking };
-      host.select(picked);
+      host.select({ ...picked, slot: hit.slot });
       return { tool: owner(found.marking)!, on: { what: 'grabbed', sel: picked } };
     }
     // 3. Anywhere else, a selection only ends.

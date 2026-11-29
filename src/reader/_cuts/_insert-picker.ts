@@ -4,13 +4,14 @@
 import { insertPages, passChoices, passesOf, type InsertAt } from '../../scores/edits';
 import { button, el } from '../../ui/dom';
 import { buttonRow, closeOverlay, showDialog } from '../../ui/overlay';
+import type { FrameSlot } from '../_slots';
 import type { EditorHost } from './_host';
 import { THUMBNAIL_W, thumbnailCanvas } from './_thumbnails';
 
 /** Pick original pages, one or a range, and their pass, to insert at `at`; the strip opens at `page`. */
-export function openPicker(host: EditorHost, at: InsertAt, title: string, page: number) {
+export function openPicker(host: EditorHost, slot: FrameSlot, at: InsertAt, title: string, page: number) {
   const d = showDialog(title);
-  const n = host.aspects().length;
+  const { aspects } = host.scoreOf(slot), n = aspects.length;
   const pick: { a: number; b: number; next: 'a' | 'b'; pass: number } = { a: page, b: page, next: 'a', pass: 1 };
 
   const strip = el('div', 'thumbnails');
@@ -25,7 +26,7 @@ export function openPicker(host: EditorHost, at: InsertAt, title: string, page: 
     }, 'thumbnail');
     b.setAttribute('aria-label', `Original page ${p + 1}`);
     const ph = el('div', 'thumbnail-space');
-    ph.style.height = THUMBNAIL_W * host.aspects()[p] + 'px';
+    ph.style.height = THUMBNAIL_W * aspects[p] + 'px';
     b.append(ph, el('span', '', String(p + 1)));
     pageButtons.push(b);
     strip.append(b);
@@ -33,9 +34,9 @@ export function openPicker(host: EditorHost, at: InsertAt, title: string, page: 
   void (async () => {
     for (const p of order) {
       if (!d.isConnected) return;
-      const c = thumbnailCanvas(host, d, p);
+      const c = thumbnailCanvas(host, slot, d, p);
       pageButtons[p].firstChild!.replaceWith(c);
-      try { for await (const _ of host.thumbnails(p, THUMBNAIL_W)) { /* drawn into its canvas by thumbnailCanvas */ } } catch { /* shown blank */ }
+      try { for await (const _ of host.thumbnails(slot, p, THUMBNAIL_W)) { /* drawn into its canvas by thumbnailCanvas */ } } catch { /* shown blank */ }
     }
   })();
   d.append(strip);
@@ -45,7 +46,7 @@ export function openPicker(host: EditorHost, at: InsertAt, title: string, page: 
   const passButtons: [number, HTMLButtonElement][] = [];
   const showPass = () => { for (const [n, b] of passButtons) b.setAttribute('aria-pressed', String(n === pick.pass)); };
   const offerPasses = (pages: number[]) => {
-    const score = host.state().score, choices = passChoices(score, pages), fresh = passesOf(score, pages).length > 0;
+    const score = host.scoreOf(slot).state.score, choices = passChoices(score, pages), fresh = passesOf(score, pages).length > 0;
     pick.pass = choices.at(-1)!;
     passButtons.length = 0;
     passes.replaceChildren(el('span', 'pass-label', 'Pass'));
@@ -61,8 +62,8 @@ export function openPicker(host: EditorHost, at: InsertAt, title: string, page: 
   const hint = el('p', 'hint');
   const ok = button('Insert', () => {
     closeOverlay();
-    const r = insertPages(host.state(), at, pick.a, pick.b, pick.pass);
-    host.commit(r.state, r.first);
+    const r = insertPages(host.scoreOf(slot).state, at, pick.a, pick.b, pick.pass);
+    host.commit(slot, r.state, r.first);
     host.say(pick.a === pick.b ? `Inserted original page ${pick.a + 1}.` : `Inserted original pages ${pick.a + 1}–${pick.b + 1}.`);
   }, 'primary');
   d.append(hint, buttonRow(button('Cancel', closeOverlay), ok));

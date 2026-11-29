@@ -73,7 +73,7 @@ export class Loupe {
   private underCanvas: HTMLCanvasElement | undefined;
   private last: [readonly FrameSlot[], { x: number; y: number }, { x: number; y: number }, SharpInk | undefined] | undefined;
 
-  constructor(private root: HTMLElement, private view: Pick<ReaderView, 'draw' | 'aspects'>) {}
+  constructor(private root: HTMLElement, private view: Pick<ReaderView, 'scoreOf'>) {}
 
   /** Start: magnification fixed from the score's staff height on screen. */
   begin(staffPx: number): void {
@@ -167,7 +167,7 @@ export class Loupe {
     const lower = this.underCanvas ??= Object.assign(el('canvas'), { width: side, height: side });
     const W = b.width * m * d;
     const ox = (target.x - b.left) * m * d - r * d, oy = (target.y - b.top) * m * d - r * d;
-    drawFrameInk(own.getContext('2d')!, slot.frame, ink.ink, this.view.aspects(), W, ox, oy, ink.extra?.slot === slot ? ink.extra.marking : undefined, lower.getContext('2d')!);
+    drawFrameInk(own.getContext('2d')!, slot.frame, ink.ink, this.view.scoreOf(slot).aspects, W, ox, oy, ink.extra?.slot === slot ? ink.extra.marking : undefined, lower.getContext('2d')!);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'multiply';
@@ -198,8 +198,8 @@ export class Loupe {
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, region.w, region.h);
       try {
-        for (const band of regionBands(slot.frame, W, this.view.aspects(), region)) {
-          const part = await this.view.draw()(band.p.cut.page + 1, W, { crop: { x: region.x, y: band.pageY, w: region.w, h: band.h }, priority: 'ahead', signal: control.signal });
+        for (const band of regionBands(slot.frame, W, this.view.scoreOf(slot).aspects, region)) {
+          const part = await this.view.scoreOf(slot).draw!(band.p.cut.page + 1, W, { crop: { x: region.x, y: band.pageY, w: region.w, h: band.h }, priority: 'ahead', signal: control.signal });
           if (control.signal.aborted) return;
           ctx.drawImage(part.canvas, 0, band.destY, region.w, band.h);
         }

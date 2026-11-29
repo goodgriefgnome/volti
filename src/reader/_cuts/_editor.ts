@@ -5,7 +5,7 @@
 import type { Hatches } from '../../render/draw';
 import { edgeRange, release, setEdge, setPad, tidy } from '../../scores/edits';
 import { freeze, roomBefore, type Frame } from '../../scores/frames';
-import { passOf, type Aspects, type Cut, type Score, type State } from '../../scores/model';
+import { passOf, type Cut, type Score, type State } from '../../scores/model';
 import { closeOverlay, overlayOpen } from '../../ui/overlay';
 import { el } from '../../ui/dom';
 import type { FrameSlot } from '../_slots';
@@ -13,8 +13,8 @@ import { pageLabel, passShown, type Edge, type EditorHost } from './_host';
 import { openContext, tabMenu } from './_menus';
 
 type Drag =
-  | { kind: 'edge'; pointer: number; id: string; edge: Edge; y0: number; orig: Cut; range: [number, number]; perUnit: number; before: State; frames: readonly Frame[]; moved: boolean; current: State; tab: Element }
-  | { kind: 'pad'; pointer: number; id: string; y0: number; orig: number; perUnit: number; before: State; frames: readonly Frame[]; moved: boolean; current: State; tab: Element };
+  | { kind: 'edge'; slot: FrameSlot; pointer: number; id: string; edge: Edge; y0: number; orig: Cut; range: [number, number]; perUnit: number; before: State; frames: readonly Frame[]; moved: boolean; current: State; tab: Element }
+  | { kind: 'pad'; slot: FrameSlot; pointer: number; id: string; y0: number; orig: number; perUnit: number; before: State; frames: readonly Frame[]; moved: boolean; current: State; tab: Element };
 
 const LONG_PRESS_MS = 500;
 const PRESS_SLOP = 6;
@@ -41,7 +41,7 @@ export class CutEditor {
   /** Stop a drag or long press, as when a second finger lands. */
   cancel() {
     this.endPress();
-    if (this.drag?.moved) this.host.preview(null, null);
+    if (this.drag?.moved) this.host.preview(this.drag.slot, null, null);
     this.drag = null;
   }
 
@@ -53,24 +53,27 @@ export class CutEditor {
   /* ---------- the tabs and shading over each frame ---------- */
 
   /**
-   * Tabs and shading over each of `slots`' frames. `of(from)` gives what the frames edited together from frame `from` have: their frames,
-   * its state and aspects, and whether it is the one being worked on (the only one a drag is in).
+   * Tabs and shading over each of `slots`' frames. While a drag is previewed, `preview` are the
+   * frames of the dragged slot's frames, laid out with the cut as it is dragged.
    */
-  decorate(slots: FrameSlot[], of: (from: number) => { frames: readonly Frame[]; state: State; aspects: Aspects; working: boolean }, dragging = false) {
+  decorate(slots: readonly FrameSlot[], preview?: readonly Frame[]) {
     for (const s of slots) { s.ui?.remove(); s.ui = undefined; }
     if (!this.enabled) return;
-    const d = this.drag;
+    const d = this.drag, dragged = d && this.host.editedFrames(d.slot).from;
     for (const slot of slots) {
-      const { frames, state, aspects, working } = of(slot.from);
+      const { state, aspects } = this.host.scoreOf(slot), edited = this.host.editedFrames(slot);
+      // Only the frames of the dragged slot's score and place are drawn as dragged.
+      const working = !!d && edited.from === dragged && this.host.scoreOf(d.slot) === this.host.scoreOf(slot);
+      const frames = working && preview ? preview : edited.frames, own = slot.i - edited.from, dragging = !!preview;
       const cuts = (working && d?.current ? d.current : state).score.cuts;
       const now = new Map(cuts.map((c) => [c.id, c]));
-      const f = frames[slot.index];
+      const f = frames[own];
       if (!f?.items.length) continue;
       const w = slot.w, ui = el('div', 'cuts-ui');
       const at = (y: number) => y * w + 'px';
 
       // How much of this frame's music would fit on the frame before, when that one is fairly empty.
-      const room = dragging ? null : roomBefore(frames, slot.index);
+      const room = dragging ? null : roomBefore(frames, own);
       if (room !== null) {
         const band = el('div', 'room');
         band.style.height = at(room);
@@ -81,7 +84,7 @@ export class CutEditor {
         // While dragging, the cut is drawn with all the music it had or has; its tabs sit at its edges now.
         const c = now.get(p.cut.id) ?? p.cut, a = aspects[c.page];
         const y = (v: number) => p.top + (v - p.cut.y0) * a;
-        ui.append(this.tab(slot.from, state.score, c, 'top', at(y(c.y0))), this.tab(slot.from, state.score, c, 'bottom', at(y(c.y1))));
+        ui.append(this.tab(slot, state.score, c, 'top', at(y(c.y0))), this.tab(slot, state.score, c, 'bottom', at(y(c.y1))));
       }
 
       const first = f.items[0], c = now.get(first.cut.id) ?? first.cut;
@@ -90,13 +93,13 @@ export class CutEditor {
         line.style.top = at(first.top);
         ui.append(line);
       }
-      ui.append(this.tab(slot.from, state.score, c, 'pad', at(first.top)));
+      ui.append(this.tab(slot, state.score, c, 'pad', at(first.top)));
       slot.box.append(ui);
       slot.ui = ui;
     }
   }
 
-  private tab(k: number, score: Score, c: Cut, kind: Edge | 'pad', top: string): HTMLElement {
+  private tab(slot: FrameSlot, score: Score, c: Cut, kind: Edge | 'pad', top: string): HTMLElement {
     const b = el('button', `tab ${kind}`);
     b.type = 'button';
     b.dataset.cut = c.id;
@@ -111,8 +114,7 @@ export class CutEditor {
     b.addEventListener('click', (e) => {
       if (e.detail !== 0) return;
       const r = b.getBoundingClientRect();
-      this.host.work(k);
-      tabMenu(this.host, c.id, kind, r.left, r.bottom);
+      tabMenu(this.host, slot, c.id, kind, r.left, r.bottom);
     });
     return b;
   }
@@ -126,17 +128,17 @@ export class CutEditor {
     const slot = this.host.slots().find((s) => s.box.contains(target));
     if (tab && slot) {
       const id = tab.dataset.cut!, kind = tab.dataset.edge as Edge | 'pad';
-      const s = this.host.state(), i = s.score.cuts.findIndex((c) => c.id === id);
+      const { state: s, aspects } = this.host.scoreOf(slot), i = s.score.cuts.findIndex((c) => c.id === id);
       const c = s.score.cuts[i];
       const rect = slot.box.getBoundingClientRect();
-      const base = { pointer: e.pointerId, id, y0: e.clientY, before: s, frames: this.host.frames(), moved: false, current: s, tab };
+      const base = { slot, pointer: e.pointerId, id, y0: e.clientY, before: s, frames: this.host.editedFrames(slot).frames, moved: false, current: s, tab };
       this.drag = kind === 'pad'
         ? { ...base, kind: 'pad', orig: c.pad ?? 0, perUnit: rect.width }
-        : { ...base, kind: 'edge', edge: kind, orig: c, range: edgeRange(s.score.cuts, i, kind), perUnit: rect.width * this.host.aspects()[c.page] };
+        : { ...base, kind: 'edge', edge: kind, orig: c, range: edgeRange(s.score.cuts, i, kind), perUnit: rect.width * aspects[c.page] };
       this.startPress(e, () => {
         this.drag = null;
         const r = tab.getBoundingClientRect();
-        tabMenu(this.host, id, kind, r.left, r.bottom);
+        tabMenu(this.host, slot, id, kind, r.left, r.bottom);
       });
       return true;
     }
@@ -152,10 +154,10 @@ export class CutEditor {
     if (!d.moved && Math.abs(dy) <= DRAG_SLOP) return true;
     d.moved = true;
     this.endPress();
-    const aspects = this.host.aspects();
+    const { aspects } = this.host.scoreOf(d.slot);
     if (d.kind === 'pad') {
       d.current = setPad(d.before, d.id, d.orig + dy / d.perUnit, aspects);
-      this.host.preview(d.current, freeze(d.frames, d.current.score.cuts, aspects));
+      this.host.preview(d.slot, d.current, freeze(d.frames, d.current.score.cuts, aspects));
       return true;
     }
     const v = (d.edge === 'top' ? d.orig.y0 : d.orig.y1) + dy / d.perUnit;
@@ -165,7 +167,7 @@ export class CutEditor {
     const shown: Cut = { ...now, y0: Math.min(now.y0, d.orig.y0), y1: Math.max(now.y1, d.orig.y1) };
     const cuts = d.current.score.cuts.map((c) => (c.id === d.id ? shown : c));
     const hatches: Hatches = new Map([[d.id, [[d.orig.y0, now.y0], [now.y1, d.orig.y1]].filter(([a, b]) => b > a) as [number, number][]]]);
-    this.host.preview(d.current, freeze(d.frames, cuts, aspects), hatches);
+    this.host.preview(d.slot, d.current, freeze(d.frames, cuts, aspects), hatches);
     return true;
   }
 
@@ -175,9 +177,9 @@ export class CutEditor {
     if (!d || d.pointer !== e.pointerId) return false;
     this.drag = null;
     if (!d.moved) return true; // a tap on a tab does nothing
-    if (cancelled) { this.host.preview(null, null); return true; }
-    if (d.kind === 'pad') { this.host.commit(tidy(d.current), d.id); return true; }
-    this.host.commit(release(d.current, d.before, d.id), d.id);
+    if (cancelled) { this.host.preview(d.slot, null, null); return true; }
+    if (d.kind === 'pad') { this.host.commit(d.slot, tidy(d.current), d.id); return true; }
+    this.host.commit(d.slot, release(d.current, d.before, d.id), d.id);
     return true;
   }
 
@@ -190,7 +192,7 @@ export class CutEditor {
     if (!this.enabled) return;
     e.preventDefault();
     this.endPress();
-    if (this.drag?.moved) this.host.preview(null, null);
+    if (this.drag?.moved) this.host.preview(this.drag.slot, null, null);
     this.drag = null;
     this.host.cancelGesture();
     // Android may send this after a long press has already opened the same menu.

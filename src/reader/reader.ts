@@ -10,7 +10,7 @@ import { knownTitles } from '../originals/library-files';
 import type { SourceFile } from '../originals/types';
 import { canvasesOf } from '../page-cache/cache';
 import { type Hatches } from '../render/draw';
-import { type Aspects, type NamedExcerpt, type State } from '../scores/model';
+import { type NamedExcerpt, type State } from '../scores/model';
 import type { Frame } from '../scores/frames';
 import { readContinuously } from '../setlists/layout';
 import { loadSetlists } from '../setlists/store';
@@ -34,11 +34,12 @@ import { EntryDocument } from './_documents/_entry';
 import { ExcerptDocument } from './_documents/_excerpt';
 import { ScoreDocument } from './_documents/_score';
 import { ReaderKnowledge } from './_known';
-import { OpenScores, openScore, type DrawPage, type DrawProgressive, type OpenScore } from './_open-scores';
+import { OpenScores, openScore } from './_open-scores';
 import { FolderAccess } from './_access';
 import { Changes } from './_changes';
 import { Pager } from './_pager';
 import { Screen } from './_screen';
+import type { FrameSlot } from './_slots';
 import { StageZoom } from './_stage-zoom';
 import { ToolDesk, type DeskBase } from './_tool-desk';
 import { ScoreCard, showTitle } from './_setlist';
@@ -154,8 +155,6 @@ class Reader {
   private menus: ReaderMenus;
   /** What the documents' menus ask of the reader. */
   private documentHost: DocumentHost;
-  /** Writing and cutting work on the score of the frames edited from this frame, while the screen starts at `first`. */
-  private workAt: { from: number; first: number } | null = null;
 
   constructor(
     private ctx: ReaderKnowledge,
@@ -202,22 +201,18 @@ class Reader {
     }, this.zoomer);
     const view: ReaderView = {
       stage: this.stage,
-      aspects: () => this.aspects,
-      draw: () => this.draw,
-      drawProgressive: () => this.drawProgressive,
-      state: () => this.state,
-      frames: () => this.pager.doc.editedFrames(this.workFrom).frames,
-      slots: () => this.screen.slots.filter((s) => s.from === this.workFrom),
+      scoreOf: (slot) => this.screen.scoreOf(slot),
+      editedFrames: (slot) => this.pager.doc.editedFrames(slot.i),
+      slots: () => this.screen.slots,
       zoom: () => this.zoomer.zoom,
     };
     this.editor = new CutEditor({
       ...view,
-      commit: (s, focus) => this.changes.commit(s, focus),
-      preview: (s, frames, hatches) => this.preview(s, frames, hatches),
-      thumbnails: (page, w) => canvasesOf(this.drawProgressive(page + 1, Math.round(w * dpr()))),
+      commit: (slot, s, focus) => this.changes.commit(slot, s, focus),
+      preview: (slot, s, frames, hatches) => this.preview(slot, s, frames, hatches),
+      thumbnails: (slot, page, w) => canvasesOf(this.screen.scoreOf(slot).drawProgressive!(page + 1, Math.round(w * dpr()))),
       cancelGesture: () => this.input.cancelGesture(),
       say: (t) => this.say(t),
-      work: (from) => this.setWork(from),
       changed: () => this.syncBar(),
     });
     this.closeUp = new CloseUp(view);
@@ -225,8 +220,6 @@ class Reader {
     const base: DeskBase = {
       ...view,
       editor: this.editor,
-      allSlots: () => this.screen.slots,
-      work: (from) => this.setWork(from),
       drawState: (slot, s) => this.screen.drawInk(slot, s),
       say: (t) => this.say(t),
       setZoom: (z) => this.zoomer.set(z),
@@ -234,13 +227,13 @@ class Reader {
       minScale: () => this.zoomer.minScale,
       annotating: () => this.annotating,
       act: (g) => this.act(g),
-      drawInk: (slot, extra) => this.screen.drawInk(slot, this.state, extra),
-      commit: (s, focus, selected) => {
-        if (selected) this.desk.keepSelected(selected);
-        this.changes.commit(s, focus);
+      drawInk: (slot, extra) => this.screen.drawInk(slot, this.screen.scoreOf(slot).state, extra),
+      commit: (slot, s, focus, selected) => {
+        if (selected) this.desk.keepSelected(selected, slot);
+        this.changes.commit(slot, s, focus);
       },
-      show: (s, slot) => this.changes.showSweep(s, slot),
-      undoTo: (before, slot) => this.changes.endSweep(before, slot),
+      show: (slot, s) => this.changes.showSweep(slot, s),
+      undoTo: (slot, before) => this.changes.endSweep(slot, before),
       lift: (px) => { this.stage.style.translate = px ? `0 -${px}px` : ''; },
       toggleToolbar: () => this.act('toggleChrome'),
       cutsOn: () => this.editor.enabled,
@@ -250,7 +243,6 @@ class Reader {
     this.desk = new ToolDesk(base, {
       toolbar: () => this.toolbar,
       slots: () => this.screen.slots,
-      current: () => this.current,
       changed: () => this.syncBar(),
       say: (t) => this.say(t),
     });
@@ -267,8 +259,7 @@ class Reader {
     this.changes = new Changes({
       live: this.live,
       changed: () => this.syncBar(),
-      working: () => ({ score: this.current!, from: this.workFrom }),
-      work: (from) => this.setWork(from),
+      scoreOf: (slot) => this.screen.scoreOf(slot),
     }, this.pager, this.screen);
     this.access = new FolderAccess({
       scores: this.scores,
@@ -368,24 +359,12 @@ class Reader {
 
   /* ---------- the scores read ---------- */
 
-  /** The first frame of the frames the working score's cuts are edited among: the one the screen starts in, or where a press last went down. */
-  private get workFrom(): number {
-    const w = this.workAt;
-    return w && w.first === this.pager.first ? w.from : this.pager.doc.editedFrames(this.pager.first).from;
-  }
-
-  /** The score being written on and cut: the working frames', once open; undefined while it opens or when it can't be. */
-  private get current(): OpenScore | undefined { return this.scores.get(this.pager.doc.scoreAt(this.workFrom)); }
-  private get state(): State { return this.current!.state; }
-  private get aspects(): Aspects { return this.current!.aspects; }
-  private get draw(): DrawPage { return this.current!.draw!; }
-  private get drawProgressive(): DrawProgressive { return this.current!.drawProgressive!; }
-
   private syncBar() {
-    const cur = this.current, doc = this.pager.doc;
+    const doc = this.pager.doc;
     this.desk.sync();
     this.toolbar.sync({
-      open: !!cur,
+      // Any frame on the screen whose score is open: one that can't be opened can't be written on or edited.
+      open: this.screen.slots.length > 0,
       tool: this.desk.active,
       cuts: this.editor.enabled,
       canUndo: this.changes.canUndo,
@@ -467,28 +446,18 @@ class Reader {
     await this.pager.go(await doc.replacement(spot, doc.continuous !== 'on'), spot);
   }
 
-  /** Writing and cutting go to the score of the frames edited from frame `from` from now on; the selection ends with the change. */
-  private setWork(from: number) {
-    if (from === this.workFrom) return;
-    this.desk.deselect();
-    this.workAt = { from, first: this.pager.first };
-    this.syncBar();
-  }
-
   /** The cut editor's tabs on every frame on the screen, each in its own score. */
-  private decorate(preview?: Frame[]) {
-    const work = this.workFrom, doc = this.pager.doc;
-    this.editor.decorate(this.screen.slots.filter((s) => !s.part), (from) => {
-      const score = this.scores.get(doc.scoreAt(from));
-      return { frames: from === work && preview ? preview : doc.editedFrames(from).frames, state: score!.state, aspects: score!.aspects, working: from === work };
-    }, !!preview);
+  private decorate(preview?: readonly Frame[]) {
+    this.editor.decorate(this.screen.slots.filter((s) => !s.part), preview);
   }
 
-  /** While a cut is dragged: show it with the layout frozen, the music being cut away hatched. */
-  private preview(s: State | null, frames: Frame[] | null, hatches?: Hatches) {
-    const from = this.workFrom, all = frames ?? this.pager.doc.editedFrames(from).frames;
+  /** While a cut is dragged on `slot`'s frames: show it with the layout frozen, the music being cut away hatched. */
+  private preview(slot: FrameSlot, s: State | null, frames: readonly Frame[] | null, hatches?: Hatches) {
+    const { from, frames: own } = this.pager.doc.editedFrames(slot.i), score = this.screen.scoreOf(slot);
     this.closeUp.drop();
-    this.screen.redraw(from, all, s ?? this.state, hatches);
+    // Every frame on the screen edited among the same frames of the same score.
+    const slots = this.screen.slots.filter((x) => this.pager.doc.editedFrames(x.i).from === from && this.screen.scoreOf(x) === score);
+    this.screen.redraw(slots, from, frames ?? own, s ?? score.state, hatches);
     this.decorate(frames ?? undefined);
   }
 

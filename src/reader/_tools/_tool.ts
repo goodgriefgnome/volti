@@ -10,11 +10,14 @@ import type { Loupe } from '../_loupe';
 import type { FrameSlot } from '../_slots';
 import type { ReaderView } from '../_view';
 
+/** A placed marking selected, and the frame it is selected on. */
+export type Selection = Selected & { slot: FrameSlot };
+
 /** What a tool needs from the reader. */
 export interface ToolHost extends ReaderView {
   /** The placed marking showing its box, if any. */
-  selected(): Selected | undefined;
-  select(s: Selected | undefined): void;
+  selected(): Selection | undefined;
+  select(s: Selection | undefined): void;
   /** Take the selected marking away, as one undo step; the selection ends. */
   delete(): void;
   /** The selected marking given its cut's pass (on) or none (off): one edit; it stays selected. */
@@ -26,14 +29,15 @@ export interface ToolHost extends ReaderView {
   /** Draw a frame's ink as it would be in `s`, without taking the edit: a marking being dragged. */
   drawState(slot: FrameSlot, s: State): void;
   /**
-   * Take an edit: undo, save, reflow, and show the frame holding `focus`. `selected` is the
-   * selected marking as it is in `s`, when the edit replaced it, so the selection doesn't end.
+   * Take an edit made on `slot`'s frame, in its score: undo, save, reflow, and show the frame
+   * holding `focus`. `selected` is the selected marking as it is in `s`, when the edit replaced
+   * it, so the selection doesn't end.
    */
-  commit(s: State, focus?: string, selected?: Selected): void;
+  commit(slot: FrameSlot, s: State, focus?: string, selected?: Selected): void;
   /** Show a state now, without an undo step: the eraser's sweep so far. */
-  show(s: State, slot: FrameSlot): void;
+  show(slot: FrameSlot, s: State): void;
   /** One undo step back to `before`, for what was shown since: the eraser lifted. */
-  undoTo(before: State, slot: FrameSlot): void;
+  undoTo(slot: FrameSlot, before: State): void;
   /** Its button shows `face` from now on: set when the tool is made, and whenever its look changes. */
   setButtonFace(face: ButtonFace): void;
   settings(): ToolSettings;

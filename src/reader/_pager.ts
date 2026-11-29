@@ -85,7 +85,6 @@ export class Pager {
       },
       idAt: (i) => doc.scoreAt(i),
       titleAt: (i) => doc.title(i).title,
-      editedFrom: (i) => doc.editedFrames(i).from,
       around: [starts[at - 1], starts[at + 1]].filter((s): s is number => s !== undefined),
       afterText: doc.afterText(),
       pageInfo: (a, b) => doc.pageInfo(a, b),

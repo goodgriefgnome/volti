@@ -61,10 +61,10 @@ export const penTool = (host: ToolHost, kind: 'pen' | 'highlighter'): Tool => {
         },
         end(cancelled) {
           if (cancelled) { host.drawInk(slot); return; } // the system decided it was a palm
-          const claimed = claimMarking(slot.frame, { ...stroke, points: compact(stroke.points) }, host.aspects());
+          const claimed = claimMarking(slot.frame, { ...stroke, points: compact(stroke.points) }, host.scoreOf(slot).aspects);
           if (!claimed) { host.drawInk(slot); return; }
-          const { cut, marking } = claimed, state = host.state();
-          host.commit(setInk(state, cut.page, [...(state.ink[cut.page] ?? []), marking]), cut.id);
+          const { cut, marking } = claimed, { state } = host.scoreOf(slot);
+          host.commit(slot, setInk(state, cut.page, [...(state.ink[cut.page] ?? []), marking]), cut.id);
         },
         drop() {
           host.drawInk(slot);

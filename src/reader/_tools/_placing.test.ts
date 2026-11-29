@@ -37,8 +37,8 @@ describe('placingTool: the press', () => {
   const setup = (selected?: PlacedMarking, ink: PlacedMarking = m) => {
     const calls: string[] = [];
     const host = {
-      zoom: () => ({ s: 1 }), aspects: () => aspects, state: () => state([c], { [c.id]: [ink] }), slots: () => [slot],
-      selected: () => (selected ? { cut: c.id, marking: selected } : undefined), select: () => {}, drawInk: () => {},
+      zoom: () => ({ s: 1 }), scoreOf: () => ({ aspects, state: state([c], { [c.id]: [ink] }) }), slots: () => [slot],
+      selected: () => (selected ? { cut: c.id, marking: selected, slot } : undefined), select: () => {}, drawInk: () => {},
       loupe: () => ({ begin: () => void calls.push('begin'), show: () => void calls.push('show'), end: () => void calls.push('end') }),
     } as unknown as ToolHost;
     const ghost = () => ({ ...m, at: [0.2, 0.2] as [number, number] });
@@ -101,8 +101,8 @@ describe('placingTool: its chrome', () => {
   const y = A4 * 0.5;
   const tool = (m: PlacedMarking, selected: boolean) => {
     const host = {
-      zoom: () => ({ s: 1 }), aspects: () => aspects, state: () => state([c], { [c.id]: [m] }),
-      selected: () => (selected ? { cut: c.id, marking: m } : undefined),
+      zoom: () => ({ s: 1 }), scoreOf: () => ({ aspects, state: state([c], { [c.id]: [m] }) }),
+      selected: () => (selected ? { cut: c.id, marking: m, slot } : undefined),
     } as unknown as ToolHost;
     return placingTool(host, { name: 'symbol', owns: () => true, place: () => {}, ghost: () => undefined, again: () => {}, resized: (s) => s });
   };

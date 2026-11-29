@@ -12,7 +12,6 @@ import { backgroundOf, ownColor, type BackgroundChoice, type ColorChoice } from 
 import { replaceMarking, setInk, setSymbolSize } from '../../scores/edits';
 import { symbolSizeOf } from '../../scores/model';
 import { claimMarking } from '../../scores/ownership';
-import type { Selected } from '../../scores/placing';
 import { closeOverlay, showDialog } from '../../ui/overlay';
 import { glyphPicker } from './_glyph-picker';
 import { editLibrary } from './_symbol-library-editor';
@@ -20,8 +19,9 @@ import { showSymbolPanel } from './_symbol-panel';
 import { lastSymbol, makeSymbol, reorderedCurrents, savedLibrary, symbolLibrary } from './_symbol-library';
 import type { SymbolSettingsView } from './_tool-panels';
 import { symbolFace, type Look } from './_faces';
+import type { FrameSlot } from '../_slots';
 import { placingTool } from './_placing';
-import type { Tool, ToolHost } from './_tool';
+import type { Selection, Tool, ToolHost } from './_tool';
 import { failed } from '../../ui/failure';
 
 /** A placed symbol made from a library symbol, centred at `at` of its frame. */
@@ -61,7 +61,7 @@ export const symbolTool = (host: ToolHost): Tool => {
   };
 
   /** The selected marking, when it is a symbol. */
-  const selectedSymbol = (): Selected | undefined => {
+  const selectedSymbol = (): Selection | undefined => {
     const sel = host.selected();
     return sel && isSymbol(sel.marking) ? sel : undefined;
   };
@@ -128,7 +128,7 @@ export const symbolTool = (host: ToolHost): Tool => {
    * colour, background and pass, and the selection; the size it implies becomes the score's symbol size,
    * and `sym` its group's current symbol.
    */
-  const replaceWith = (sel: Selected, sym: LibrarySymbol) => {
+  const replaceWith = (sel: Selection, sym: LibrarySymbol) => {
     const { marking } = sel;
     if (!lib) return;
     const size = (marking.size / scaleOf(lib, marking.font, marking.text)) * sym.scale;
@@ -138,7 +138,7 @@ export const symbolTool = (host: ToolHost): Tool => {
       ...fresh, ...(marking.color ? { color: marking.color } : {}), ...(marking.background ? { background: { ...marking.background } } : {}),
       ...(marking.pass !== undefined ? { pass: marking.pass } : {}),
     }) as PlacedMarking;
-    host.commit(setSymbolSize(replaceMarking(host.state(), sel.page, marking, replacement), size / sym.scale), sel.cut, { ...sel, marking: replacement });
+    host.commit(sel.slot, setSymbolSize(replaceMarking(host.scoreOf(sel.slot).state, sel.page, marking, replacement), size / sym.scale), sel.cut, { ...sel, marking: replacement });
     host.select({ ...sel, marking: replacement });
     const at = findSymbol(lib, sym.font, sym.text);
     if (at) makeCurrent(at.group, at.index);
@@ -210,16 +210,16 @@ export const symbolTool = (host: ToolHost): Tool => {
 
   /* ---------- placing and cycling ---------- */
 
-  /** The current symbol as it would be placed, centred at `at`: its colour and background. */
-  const symbolMarking = (at: [number, number]): PlacedMarking | undefined => {
+  /** The current symbol as it would be placed on `slot`'s frame, centred at `at`: its colour and background. */
+  const symbolMarking = (slot: FrameSlot, at: [number, number]): PlacedMarking | undefined => {
     const sym = picked();
     if (!sym) return undefined;
-    const made = placed(sym, at, symbolSizeOf(host.state().score) * sym.scale), color = ownColor(host.settings().symbol.color);
+    const made = placed(sym, at, symbolSizeOf(host.scoreOf(slot).state.score) * sym.scale), color = ownColor(host.settings().symbol.color);
     return color ? { ...made, color } : made;
   };
 
   /** Replace the selected symbol with the next of its group. */
-  const cycle = (sel: Selected) => {
+  const cycle = (sel: Selection) => {
     const next = lib && nextSymbol(lib, sel.marking.font, sel.marking.text);
     if (next) replaceWith(sel, next);
   };
@@ -232,7 +232,7 @@ export const symbolTool = (host: ToolHost): Tool => {
     if (sel && sel.marking.color !== ownColor(c)) {
       const { color: _, ...rest } = sel.marking, own = ownColor(c);
       const marked: PlacedMarking = own ? { ...rest, color: own } : rest;
-      host.commit(replaceMarking(host.state(), sel.page, sel.marking, marked), sel.cut, { ...sel, marking: marked });
+      host.commit(sel.slot, replaceMarking(host.scoreOf(sel.slot).state, sel.page, sel.marking, marked), sel.cut, { ...sel, marking: marked });
     }
     host.setSettings((s) => ({ ...s, symbol: { color: c } }));
   };
@@ -251,7 +251,7 @@ export const symbolTool = (host: ToolHost): Tool => {
       if (JSON.stringify(next) !== JSON.stringify(sel.marking.background)) {
         const { background: _, ...rest } = sel.marking;
         const marked: PlacedMarking = next ? { ...rest, background: next } : rest;
-        host.commit(replaceMarking(host.state(), sel.page, sel.marking, marked), sel.cut, { ...sel, marking: marked });
+        host.commit(sel.slot, replaceMarking(host.scoreOf(sel.slot).state, sel.page, sel.marking, marked), sel.cut, { ...sel, marking: marked });
       }
     }
     const at = lib && sel && findSymbol(lib, sel.marking.font, sel.marking.text);
@@ -266,12 +266,12 @@ export const symbolTool = (host: ToolHost): Tool => {
     name: 'symbol',
     owns: isSymbol,
     place(slot, at) {
-      const made = symbolMarking(at), state = host.state();
+      const made = symbolMarking(slot, at), { state, aspects } = host.scoreOf(slot);
       if (!made) return;
-      const claimed = claimMarking(slot.frame, compactMarking(made), host.aspects());
+      const claimed = claimMarking(slot.frame, compactMarking(made), aspects);
       if (!claimed) return;
       const { cut, marking } = claimed;
-      host.commit(setInk(state, cut.page, [...(state.ink[cut.page] ?? []), marking]), cut.id);
+      host.commit(slot, setInk(state, cut.page, [...(state.ink[cut.page] ?? []), marking]), cut.id);
     },
     ghost: symbolMarking,
     again: cycle,

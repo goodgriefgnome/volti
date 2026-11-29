@@ -11,9 +11,10 @@ const ERASER_RADIUS = 0.012;
 
 /** Take away the markings on the frame that the eraser at `p` touches. */
 function eraseAt(host: ToolHost, slot: FrameSlot, p: Point) {
-  let s = host.state();
+  const { state, aspects } = host.scoreOf(slot);
+  let s = state;
   for (const item of slot.frame.items) {
-    const { cut } = item, aspect = host.aspects()[cut.page];
+    const { cut } = item, aspect = aspects[cut.page];
     // Read afresh for each cut: two cuts of the frame can be on one page.
     const list = s.ink[cut.page] ?? [];
     // The point on this cut's page; the eraser stays the same size on screen however far you zoom in.
@@ -21,8 +22,8 @@ function eraseAt(host: ToolHost, slot: FrameSlot, p: Point) {
     const keep = list.filter((m) => !(shows(cut, m) && hitDistance(m, q, ERASER_RADIUS / host.zoom().s, aspect) !== undefined));
     if (keep.length !== list.length) s = setInk(s, cut.page, keep);
   }
-  if (s === host.state()) return;
-  host.show(s, slot);
+  if (s === state) return;
+  host.show(slot, s);
 }
 
 /** The eraser: markings go as it touches them, and the whole sweep is one undo step. */
@@ -34,12 +35,12 @@ export const eraserTool = (host: ToolHost): Tool => {
     suppressions: () => ({ selecting: true }),
     start({ slot, framePoint: p }) {
       if (!slot) return undefined;
-      const before = host.state();
+      const before = host.scoreOf(slot).state;
       eraseAt(host, slot, p);
       return {
         move(p) { eraseAt(host, slot, p); },
         end() {
-          if (host.state() !== before) host.undoTo(before, slot);
+          if (host.scoreOf(slot).state !== before) host.undoTo(slot, before);
         },
         drop() {},
       };

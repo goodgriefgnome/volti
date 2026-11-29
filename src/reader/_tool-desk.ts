@@ -12,10 +12,9 @@ import { el } from '../ui/dom';
 import { failed, failedOnce } from '../ui/failure';
 import type { InputHost } from './_input';
 import { LendStack, type StackChange } from './_lending';
-import type { OpenScore } from './_open-scores';
 import type { FrameSlot } from './_slots';
 import { makeTools } from './_tools/_tools';
-import type { ButtonFace, HandHost, Tool, ToolName } from './_tools/_tool';
+import type { ButtonFace, HandHost, Selection, Tool, ToolName } from './_tools/_tool';
 import type { Toolbar } from './_toolbar';
 
 /** What the tools get from the reader that isn't the desk's to give. */
@@ -28,8 +27,6 @@ export interface ToolDeskHost {
   toolbar(): Toolbar | undefined;
   /** The frames on the screen. */
   slots(): FrameSlot[];
-  /** The current item's score, once open. */
-  current(): OpenScore | undefined;
   /** What the toolbar shows may have changed. */
   changed(): void;
   say(text: string): void;
@@ -45,7 +42,7 @@ export class ToolDesk {
   /** Each tool's settings for new markings; kept across restarts. */
   private current: ToolSettings = DEFAULT_TOOL_SETTINGS;
   /** The placed marking showing its box, while a symbol is the tool. */
-  private selection: Selected | undefined;
+  private selection: Selection | undefined;
 
   /** The tools, made for this reader. */
   readonly tools: Record<ToolName, Tool>;
@@ -56,7 +53,7 @@ export class ToolDesk {
     const own = {
       tool: () => this.active,
       selected: () => this.selection,
-      select: (s: Selected | undefined) => this.select(s),
+      select: (s: Selection | undefined) => this.select(s),
       delete: () => this.deleteSelected(),
       setThisTimeOnly: (on: boolean) => this.setThisTimeOnly(on),
       settings: () => this.current,
@@ -80,7 +77,7 @@ export class ToolDesk {
   /** The active tool: the one on top of the stack. */
   get active(): ToolName { return this.stack.active; }
 
-  get selected(): Selected | undefined { return this.selection; }
+  get selected(): Selection | undefined { return this.selection; }
 
   get settings(): ToolSettings { return this.current; }
 
@@ -186,7 +183,7 @@ export class ToolDesk {
     this.host.changed();
   }
 
-  select(s: Selected | undefined) {
+  select(s: Selection | undefined) {
     if (s) {
       this.selection = s;
       const owner = Object.values(this.tools).find((t) => t.ownsMarking?.(s.marking));
@@ -196,22 +193,22 @@ export class ToolDesk {
   }
 
   /** An edit replaced the selected marking with `s`: it stays selected, lending nothing new. */
-  keepSelected(s: Selected) {
-    this.selection = s;
+  keepSelected(s: Selected, slot: FrameSlot) {
+    this.selection = { ...s, slot };
   }
 
   /** The selected marking's delete button: take it away, as one undo step. */
   deleteSelected() {
     const sel = this.selection;
-    if (sel) this.base.commit(replaceMarking(this.base.state(), sel.page, sel.marking), sel.cut);
+    if (sel) this.base.commit(sel.slot, replaceMarking(this.base.scoreOf(sel.slot).state, sel.page, sel.marking), sel.cut);
   }
 
   /** The selected marking's "This time only": its cut's pass (on) or none (off), as one undo step; it stays selected. */
   setThisTimeOnly(on: boolean) {
     const sel = this.selection;
     if (!sel) return;
-    const { state, selected } = setThisTimeOnly(this.base.state(), sel, on);
-    this.base.commit(state, sel.cut, selected);
+    const { state, selected } = setThisTimeOnly(this.base.scoreOf(sel.slot).state, sel, on);
+    this.base.commit(sel.slot, state, sel.cut, selected);
   }
 
   /**
@@ -219,9 +216,14 @@ export class ToolDesk {
    * or the cut it was selected in is no longer played or no longer shows it.
    */
   refreshSelection() {
-    const sel = this.selection, cur = this.host.current();
+    const sel = this.selection, cur = sel && this.base.scoreOf(sel.slot);
     const cut = sel && cur?.state.score.cuts.find((c) => c.id === sel.cut);
     if (sel && (!cur || !cut || !cur.state.ink[sel.page]?.includes(sel.marking) || !shows(cut, sel.marking))) this.deselect();
+    // The screen may have been laid out again: the selection is on the frame of its score that holds its cut now.
+    else if (sel && cur && !this.host.slots().includes(sel.slot)) {
+      const slot = this.host.slots().find((s) => this.base.scoreOf(s).id === cur.id && s.frame.items.some((p) => p.cut.id === sel.cut));
+      if (slot) this.selection = { ...sel, slot };
+    }
     this.selectionChanged();
     if (cur) this.host.changed();
   }

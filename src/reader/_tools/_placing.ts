@@ -11,7 +11,7 @@ import { isTap } from '../_gestures';
 import { loupeTarget, type SharpInk } from '../_loupe';
 import { slotUnder, type FrameSlot } from '../_slots';
 import { SelectionBox } from './_selection';
-import { TOOL_LABELS, type Press, type Tool, type ToolHost, type ToolName } from './_tool';
+import { TOOL_LABELS, type Press, type Selection, type Tool, type ToolHost, type ToolName } from './_tool';
 
 
 /**
@@ -53,9 +53,9 @@ export interface Placing {
   /** What a tap on empty music does, and what lifting after pressing on empty music and dragging does, on the slot the finger is over. */
   place(slot: FrameSlot, at: [number, number]): void;
   /** What the press shows under the finger meanwhile: a marking centred at `at`; undefined: nothing to place yet. */
-  ghost(at: [number, number]): PlacedMarking | undefined;
+  ghost(slot: FrameSlot, at: [number, number]): PlacedMarking | undefined;
   /** The second tap on its selected marking. */
-  again(sel: Selected): void;
+  again(sel: Selection): void;
   /** The state with the marking resized to `size`: what a resize sets on the score. */
   resized(s: State, size: number, from: PlacedMarking): State;
   /** Whether its chrome is hidden for now (its field is open on the marking). */
@@ -79,12 +79,12 @@ export function placingTool(host: ToolHost, spec: Placing): Tool {
   let moving = false;
   const drawChrome = () => {
     const sel = host.selected();
-    const slot = sel && !moving && !spec.chromeHidden?.() && owns(sel.marking) ? host.slots().find((sl) => sl.frame.items.some((i) => i.cut.id === sel.cut)) : undefined;
+    const slot = sel && !moving && !spec.chromeHidden?.() && owns(sel.marking) ? sel.slot : undefined;
     const item = slot && slot.frame.items.find((i) => i.cut.id === sel!.cut);
-    const ext = item && sel ? extentOnFrame(item, sel.marking, host.aspects()[item.cut.page]) : undefined;
+    const ext = item && sel ? extentOnFrame(item, sel.marking, host.scoreOf(sel.slot).aspects[item.cut.page]) : undefined;
     if (slot && ext && sel) {
       box ??= new SelectionBox(() => host.delete(), (on) => host.setThisTimeOnly(on));
-      box.show(host.layer(slot), slot, ext, host.zoom().s, thisTimeOnly(host.state().score, sel));
+      box.show(host.layer(slot), slot, ext, host.zoom().s, thisTimeOnly(host.scoreOf(slot).state.score, sel));
     }
     else box?.hide();
   };
@@ -101,14 +101,14 @@ export function placingTool(host: ToolHost, spec: Placing): Tool {
     drawChrome,
     isChromeAt(slot, framePoint) {
       const sel = host.selected(), item = sel && slot.frame.items.find((i) => i.cut.id === sel.cut);
-      const box = sel && item && selectionOn(item, sel, host.aspects()[item.cut.page], slot.w * host.zoom().s);
+      const box = sel && item && selectionOn(item, sel, host.scoreOf(slot).aspects[item.cut.page], slot.w * host.zoom().s);
       return !!box && !!pressOnSelection(box.box, box.r, [framePoint[0], framePoint[1]]);
     },
     start({ slot, framePoint: p0, on }: Press) {
       if (!slot) return undefined;
       const t0 = performance.now();
       const px = slot.w * host.zoom().s; // CSS pixels in a frame width
-      const aspects = host.aspects();
+      const { aspects } = host.scoreOf(slot);
       const at0: [number, number] = [p0[0], p0[1]];
       const itemOf = (cut: string) => slot.frame.items.find((i) => i.cut.id === cut);
 
@@ -142,9 +142,9 @@ export function placingTool(host: ToolHost, spec: Placing): Tool {
 
       /** The state the drag so far makes, the marking as it is in it, and the size it implies for a symbol. */
       const dragged = (g: Grab) => {
-        if (g.kind === 'move') return movedTo(host.state(), slot.frame, g.from, [g.centre[0] + last[0] - p0[0], g.centre[1] + last[1] - p0[1]], aspects);
+        if (g.kind === 'move') return movedTo(host.scoreOf(slot).state, slot.frame, g.from, [g.centre[0] + last[0] - p0[0], g.centre[1] + last[1] - p0[1]], aspects);
         const r = resizedFrom(g.ext, g.corner, [last[0], last[1]], g.centre, g.from.marking.size);
-        return movedTo(host.state(), slot.frame, g.from, r.at, aspects, r.size);
+        return movedTo(host.scoreOf(slot).state, slot.frame, g.from, r.at, aspects, r.size);
       };
 
       /** What a tap does; `target` is the marking it was on as it is now, if the press moved it. */
@@ -152,8 +152,8 @@ export function placingTool(host: ToolHost, spec: Placing): Tool {
         if (grab?.kind === 'resize') return; // a tap on a handle does nothing
         const marked = target ?? (hit && { page: hit.cut.page, cut: hit.cut.id, marking: hit.marking });
         switch (_tapAction(priorMarking, hit?.marking)) {
-          case 'select': host.select(marked!); break;
-          case 'again': spec.again(marked!); break;
+          case 'select': host.select({ ...marked!, slot }); break;
+          case 'again': spec.again({ ...marked!, slot }); break;
           case 'place': {
             // Where the ghost was when the finger lifted, so what was shown is what is placed.
             const under = slotUnder(host.slots(), slot, [last[0], last[1]]);
@@ -171,7 +171,7 @@ export function placingTool(host: ToolHost, spec: Placing): Tool {
         const r = s.box.getBoundingClientRect(); // includes the zoom
         const box = { x0: r.left + ext[0] * r.width, y0: r.top + ext[1] * r.width, x1: r.left + ext[2] * r.width, y1: r.top + ext[3] * r.width };
         // The score's staff on screen: its symbol size in page widths, and a frame is a page wide.
-        if (!lens) { host.loupe().begin(symbolSizeOf(host.state().score) * r.width); lens = true; }
+        if (!lens) { host.loupe().begin(symbolSizeOf(host.scoreOf(s).state.score) * r.width); lens = true; }
         host.loupe().show(host.slots(), loupeTarget(box), client, ink);
       };
       const unmagnify = () => { if (lens) host.loupe().end(); lens = false; };
@@ -179,7 +179,7 @@ export function placingTool(host: ToolHost, spec: Placing): Tool {
       /** Show the ghost under the finger, on the slot there, repainting only what changed. */
       const showGhost = (client: { x: number; y: number }) => {
         const now = slotUnder(host.slots(), slot, [last[0], last[1]]);
-        const marking = now && ghost(now.at);
+        const marking = now && ghost(now.slot, now.at);
         if (over && (!now || !marking || over.slot !== now.slot)) { host.drawInk(over.slot); over = undefined; }
         if (!now || !marking) { unmagnify(); return; }
         if (!over || over.at[0] !== now.at[0] || over.at[1] !== now.at[1]) {
@@ -187,7 +187,7 @@ export function placingTool(host: ToolHost, spec: Placing): Tool {
           over = now;
         }
         const e = markingExtent(marking);
-        magnify(now.slot, e && [now.at[0] + e[0] * marking.size, now.at[1] + e[1] * marking.size, now.at[0] + e[2] * marking.size, now.at[1] + e[3] * marking.size], client, { ink: host.state().ink, extra: { slot: now.slot, marking } });
+        magnify(now.slot, e && [now.at[0] + e[0] * marking.size, now.at[1] + e[1] * marking.size, now.at[0] + e[2] * marking.size, now.at[1] + e[3] * marking.size], client, { ink: host.scoreOf(now.slot).state.ink, extra: { slot: now.slot, marking } });
       };
 
       /** Forget the drag: show the ink as it is, and the box again. */
@@ -222,7 +222,7 @@ export function placingTool(host: ToolHost, spec: Placing): Tool {
         client = { x: b.left + p0[0] * b.width, y: b.top + p0[1] * b.width };
         if (grab) {
           const item = itemOf(grab.from.cut);
-          magnify(slot, item && extentOnFrame(item, grab.from.marking, aspects[item.cut.page]), client, { ink: host.state().ink });
+          magnify(slot, item && extentOnFrame(item, grab.from.marking, aspects[item.cut.page]), client, { ink: host.scoreOf(slot).state.ink });
         } else if (!on) showGhost(client);
       }
 
@@ -265,8 +265,8 @@ export function placingTool(host: ToolHost, spec: Placing): Tool {
           if (g.kind === 'resize') {
             state = spec.resized(state, r.selected.marking.size, g.from.marking);
           }
-          host.commit(state, r.selected.cut, r.selected);
-          host.select(r.selected);
+          host.commit(slot, state, r.selected.cut, r.selected);
+          host.select({ ...r.selected, slot });
           if (how === 'move-then-tap') tap(r.selected);
         },
         drop() { held = false; cancelFrame(); drop(); },
