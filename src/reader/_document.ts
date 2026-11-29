@@ -1,5 +1,5 @@
 // What the reader reads, as one strip of frames, and everything about it the rest of the reader
-// asks: by frame index. reader-document-spec.md says what each answer is.
+// asks: by frame index. ARCHITECTURE.md says what the document is.
 
 import type { ExportPart } from '../export/pdf';
 import type { SourceFile } from '../originals/types';

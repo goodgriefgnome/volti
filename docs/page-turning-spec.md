@@ -1,8 +1,8 @@
 # Page turning: spec
 
-What a screen shows and where a turn goes once this work is done: an item's frames laid end to end
+What a screen shows and where a turn goes once this work is done: a document's frames laid end to end
 as a strip, each at the size it has filling the screen; a screen as a window onto the strip; a
-fixed list of screens for each item; a setting for whether a turn advances a page or a screen; and
+fixed list of screens for each document; a setting for whether a turn advances a page or a screen; and
 a slide between screens. How to get there is in `page-turning-plan.md`; where the two disagree,
 this file wins.
 
@@ -19,13 +19,13 @@ has room for three.
 
 - The **stage** is the screen the music is shown on, as now. It is **landscape** when wider than
   tall, else **portrait**.
-- The **strip** is an item's frames (a score's, an excerpt's, a setlist entry's) in order, end to
+- The **strip** is a document's frames (a score's, an excerpt's, a setlist entry's) in order, end to
   end: left to right on a landscape stage, top to bottom on a portrait one. The strip's direction
   is **along**; the other is **across**.
 - A **screen** is the stretch of the strip that fills the stage along, starting at the leading edge
   of one frame, its **first frame**. Its first frame is always whole.
 - A frame is **whole** on a screen when all of it is on it. After the whole frames, a screen shows
-  as much of the next frame as fits, cut off at the stage's edge: a **part**. Past the item's last
+  as much of the next frame as fits, cut off at the stage's edge: a **part**. Past the document's last
   frame, a screen is **empty**.
 - **Advance** is the setting: **Page** or **Screen**.
 
@@ -35,13 +35,13 @@ Each frame is shown at its **fitted size**. Its **full size** is the size it has
 fills the stage: as large as fits the stage whole, as now for a frame alone on a screen. A frame
 may shrink below that to fill a **share** of the stage along, 1/n of it (gaps included), but to no
 less than the **smallest scale** (below) of its full size, and n no more than the number of frames
-in the item. Its fitted size is that of the largest n it can reach so, never larger than its full
+in the document. Its fitted size is that of the largest n it can reach so, never larger than its full
 size; where it can't reach even a half, it is its full size. Frames never grow to fill a share.
 
 Frames of both shapes, and of different sizes, sit on the strip together, centred across, 6 px
 apart along (`GAP`, `render/screen.ts`, as now). Each frame decides its own fitted size, from its
-own shape and the item's number of frames. So a page of a two-frame item never shrinks to a third,
-and an item of one frame is at full size.
+own shape and the document's number of frames. So a page of a two-frame document never shrinks to a third,
+and a document of one frame is at full size.
 
 So at the smallest scale of 90% (the default):
 
@@ -61,24 +61,24 @@ An app setting, from 10% to 100% in steps of 5%, 90% without the key, set in the
 dialog (below). Changing it applies at once, also to a reader opened after. It is kept per device,
 in a new kv key `smallest-page-scale` (a whole number of percent), never synced.
 
-### When the whole item fits
+### When the whole document fits
 
-When every frame of the item fits on the stage at once, the strip is centred on the stage along as
-well as across, and the item has one screen. Otherwise each screen's first frame is flush with the
+When every frame of the document fits on the stage at once, the strip is centred on the stage along as
+well as across, and the document has one screen. Otherwise each screen's first frame is flush with the
 stage's leading edge (left, or top), and what is left over shows the next frame's part.
 
 ## The list of screens
 
-Each item has one list of screens, worked out from its frames, the stage's size, the smallest scale
+Each document has one list of screens, worked out from its frames, the stage's size, the smallest scale
 and Advance alone.
 The reader is always on one of them. Nothing else decides where a screen starts: not the screens
 shown before, nor how the reader got there. The first screen starts at the first frame. Then:
 
 - **Advance Page:** the next screen starts at the next frame, so the first frame leaves the screen.
-  The list stops at the first screen on which the item's last frame is whole.
+  The list stops at the first screen on which the document's last frame is whole.
 - **Advance Screen:** the next screen starts at the first frame that isn't whole on this one, so
   every whole frame leaves the screen and a part becomes the next screen's first frame. The list
-  stops at the screen on which the item's last frame is whole.
+  stops at the screen on which the document's last frame is whole.
 
 The last screen may be partly empty. In a setlist, the empty part holds the next entry's title, as
 the blank after a score's last frame does now (`blankBox`, `reader/reader.ts`). Nowhere else is
@@ -108,7 +108,7 @@ about a quarter of a portrait one:
 
 Wherever the reader goes to a frame without turning, it shows the screen that starts at that frame,
 or, when there is none, the last screen that starts before it. With Advance Screen that is the
-screen on which the frame is whole; with Advance Page, the screen it starts, except near the item's
+screen on which the frame is whole; with Advance Page, the screen it starts, except near the document's
 end. That covers:
 
 - opening something, and resuming where it was last read (`last-read` keeps the cut of the first
@@ -119,7 +119,7 @@ end. That covers:
   showing;
 - changing Advance, or the smallest scale, which makes a new list in the same way.
 
-Going to an item's last screen (turning back into a setlist's previous entry) is the last screen in
+Going to a document's last screen (turning back into a setlist's previous entry) is the last screen in
 its list. `lastScreen`'s own rule (`reader/reader.ts`) goes.
 
 ## The slide
@@ -192,11 +192,11 @@ Nothing stored is dropped.
 - The slide time defaults to 300 ms: `--quick` (160 ms) was too quick to see on the tablet.
 - A jump doesn't slide.
 - A frame takes the largest share it can reach, so lowering the smallest scale fits more frames on a
-  screen, not only two; one shown alone (an item's last) keeps its fitted size, so nothing changes
+  screen, not only two; one shown alone (a document's last) keeps its fitted size, so nothing changes
   size as the reader turns.
 - The smallest scale is per device, like Advance, as it depends on the screen; it is set in steps
   of 5%.
 - The slide time is set in steps of 50 ms, up to 1 s.
-- A frame shrinks to no smaller share than its item has frames: two frames shrunk to thirds left
+- A frame shrinks to no smaller share than its document has frames: two frames shrunk to thirds left
   the stage a third empty. So a short excerpt's pages may show larger than the same pages in the
   whole score.

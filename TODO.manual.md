@@ -3,6 +3,36 @@
 Things to try on the tablet, grouped so each group can be done in one go. Some groups need
 DevTools (Application → IndexedDB → `volti-scores` → `kv`) to watch the records.
 
+- **The reader document** (a tablet, or a narrow Chrome window):
+  - **Lone score.** Open a score from the library and turn to its end. One more turn opens the
+    library's next score at its first screen, with no "Tap again". Turn back past its start: the
+    previous score opens at its last screen. At the library's last score: "This is the last score."
+  - **Named excerpt.** Open a named excerpt. Its title shows "Kyrie · Title". Turning stops at its
+    ends. From the title menu, Whole score reads the whole score.
+  - **Setlist by score.** On an entry's last screen, the empty stretch says "Next" and the next
+    entry's title. Turning goes into the next entry, and the score card shows "2 OF 5". The title
+    says "2/5 Title". The page info counts that entry's frames.
+  - **Continuous.** Turn a setlist continuous. Frames of two entries share a screen. The title and
+    card follow the screen's first frame, and the page info counts only its entry. Write on the
+    second entry's frame: the ink goes into that score, and Undo takes it back. Edit cuts on the
+    second entry's frame with Cuts on.
+  - **Never opened.** Add a score that has never been opened (with no password) to a continuous
+    setlist. It shows its real frames at once, not one blank frame.
+  - **No layout.** Add a password-protected PDF that has never been opened to a setlist, and set it
+    continuous. On opening, it reads by score, and the continuous button shows disabled. Give the
+    password on reaching that entry: the mode doesn't change until you press the button again.
+  - **Toggling.** Toggle continuous on a frame in the middle of the third entry: the same frame
+    shows after the switch, both ways.
+  - **Resuming.** Read a score you've never edited to page 3, go back, and open it again: it opens
+    on page 3. Do the same for a setlist entry and for a named excerpt.
+  - **Edits reach other setlists.** Put the same excerpt of a score in two setlists. Read one and
+    remove the excerpt's first cut. Go back and open the other setlist: its entry starts at the
+    next cut. Undo in the first (reading it again) puts the cut back in both.
+  - **Menus.** The ⋯ menu shows a score's, an excerpt's or a setlist's items, as before. In a
+    setlist, move, remove (with Undo) and add an entry from the title menu, and rename, duplicate,
+    archive and delete the setlist.
+  - **Offline.** With a continuous setlist, let the offline ring finish. Go offline and read it
+    through: every page is sharp, with no stand-ins left.
 - **Ink on the page and passes:**
   - Open the app for the first time after updating: "Updating your scores…" shows briefly, then the
     library. Each score's markings are where they were; on a page played twice, markings drawn on

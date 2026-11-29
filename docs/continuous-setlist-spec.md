@@ -20,14 +20,14 @@ and the next entry starts on a fresh screen.
 ## Words
 
 - A setlist is **continuous** or read **by score**. It is the setlist's **mode**.
-- In a continuous setlist the **item** read is the whole setlist: its strip is every entry's
+- In a continuous setlist the **document** read is the whole setlist: its strip is every entry's
   frames, in the order of the entries, each entry playing its excerpt as now.
 - The **current entry** is the entry of the screen's first frame.
 
 ## The strip of a continuous setlist
 
-The frames of all the entries lie on one strip, laid out as `page-turning-spec.md` says for an
-item's frames, the setlist being the item:
+The frames of all the entries lie on one strip, laid out as `page-turning-spec.md` says for a
+document's frames, the setlist being the document:
 
 - Each frame takes its fitted size, its count (the cap on its share) being the setlist's number of
   frames, not its entry's.
@@ -41,7 +41,7 @@ item's frames, the setlist being the item:
   A4 frame, blank, until it is opened. Opening it lays the strip again.
 
 The setlist has one list of screens, made from this strip as `page-turning-spec.md` says, and the
-rules there for when the whole item fits apply to the whole setlist. The last screen's empty part
+rules there for when the whole document fits apply to the whole setlist. The last screen's empty part
 says "End of the setlist", as now. Nowhere else is anything empty.
 
 ## Reading a continuous setlist
