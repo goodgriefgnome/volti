@@ -55,6 +55,8 @@ Everything stays as it is except:
   locked folder. An entry whose file is gone, and whose shapes aren't known, isn't counted as
   having no layout. It takes one frame, which says "Can't find", as now.
 - **Current entry.** Prose only: the entry of the screen's first frame. No type or field holds it.
+- **Score card.** The note naming a setlist's entry ("2 OF 5 Gymnopédie No. 1") that shows for a
+  moment when the current entry changes (`ScoreCard`, `reader/_setlist.ts`).
 
 Retired: **item** (`Item`, `k`, `items`), **run** (`Run`, `reader/_run.ts`), **working item**
 (`work`, `working`, `setWork`) and the class `Reading` (`reader/_reading.ts`). `vocabulary.test.ts`
@@ -93,22 +95,24 @@ Everything is asked by frame index. The document resolves the score and the entr
 - **The page info for the whole frames `first`..`last`:** `pageInfo(first, last): string`. This is
   "Page 4 of 4", or "Pages 3–4 of 4", counted among the frames of frame `first`'s excerpt only, as
   `continuous-setlist-spec.md` says.
-- **What fills the empty stretch past the last frame:** `after(): string | null`. Reading a setlist
+- **What fills the empty stretch past the last frame:** `afterText(): string | null`. Reading a setlist
   by score, that is "Next" and the next entry's title, or "End of the setlist". Read continuously,
   "End of the setlist". Otherwise null.
 - **Where you are, to save:** `spot(i): LastRead`. That is the setlist and entry, or the score and
   excerpt ends, with frame `i`'s first cut. `last-read` is stored as now.
-- **Where to land:** `indexOf(cut: string, near?: number): number`. This is the index of the frame
-  holding `cut`. When two excerpts in the document hold it, it is the one nearest `near`. It is -1
-  when no frame holds it.
+- **Where to land:** `find(spot: LastRead): number | undefined`. This is the index of the frame
+  holding the spot's cut, in the spot's entry or excerpt. It is undefined when no frame holds it,
+  and the reader then lands on the document's first frame. Resuming, undoing, changing the mode
+  and coming back after a change all land this way.
 - **Adjacent documents:** `previous(): Promise<ReaderDocument | null>` and `next(): Promise<ReaderDocument |
   null>`. They are made when asked for, from the setlists and the library as they are then, and never
   kept. An edit here can change what an adjacent entry plays.
 - **Continuous:** `continuous: 'none' | 'off' | 'on' | 'unavailable'`. It is `'none'` outside a
   setlist, and `'unavailable'` when the setlist is set continuous but an entry has no layout.
-  `toggled(i): { document: ReaderDocument; index: number } | null` gives the other mode's document
-  and the frame to land on: the one holding frame `i`'s first cut, in the same entry. The new mode
-  is stored on the setlist, not as an undo step.
+  `replacement(spot: LastRead, continuous: boolean): ReaderDocument` stores the new mode on the
+  setlist, not as an undo step, and gives the document to read instead. That is a continuous one
+  when `continuous` is true and the setlist can be read continuously, and otherwise the by-score
+  document of the spot's entry. The reader lands in it with `find(spot)`.
 - **The title menu:** `titleRows(): TitleRow[]`. These are a setlist's entries, or Whole score and
   the score's named excerpts, with what each row's buttons do, as `reader/_title-menu.ts` makes
   them now.
@@ -181,9 +185,9 @@ Keeping the setlists in step with a score's edits moves out of the reader into `
 - A setlist document reads its setlist from `setlists/` each time it lays out, so it sees what an
   edit did.
 
-The reader's undo history holds these closures, each with the cut to show. Undoing goes to that cut
-(`indexOf`) in the document the reader holds. If the document no longer holds the cut, the reader
-goes to the document that does, as it goes to the edit's entry now.
+The reader's undo history holds these closures, each with the `spot` of the frame the edit was made
+on. Undoing lands on that spot (`find`) in the document the reader holds. If the document doesn't
+hold it, the reader goes to the document that does, as it goes to the edit's entry now.
 
 ## Every action names its frame
 
