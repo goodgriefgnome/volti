@@ -4,7 +4,6 @@
 // of the rest), drawing those not saved yet, and telling how much of each setlist is saved. An
 // original is read only while it is used.
 
-import { excerptCuts } from '../scores/excerpts';
 import { pinOriginals } from '../originals/drive/score-fs';
 import { knownAspects, savePageOffline } from '../originals/read/original';
 import { knownTitles } from '../originals/library-files';
@@ -13,10 +12,10 @@ import { NoAccess, PasswordNotGiven, Unreachable, type Original, type SourceFile
 import { pinPages } from '../page-cache/cache';
 import type { PinnedKey, PinnedPage } from '../page-cache/types';
 import { setlistPageWidths } from '../render/screen';
+import { entryFrames, readContinuously, type Known } from '../setlists/layout';
 import type { Aspects, Cut } from '../scores/model';
 import { smallestScale } from '../settings/turning';
 import { loadScore } from '../scores/store';
-import { pack } from '../scores/frames';
 import type { Entry, Setlist } from '../setlists/model';
 import { dpr } from '../ui/dom';
 import { failedOnce } from '../ui/failure';
@@ -96,12 +95,17 @@ async function make(signal: AbortSignal, originals: readonly SourceFile[], setli
     const { state } = await loadScore(id, aspects);
     loaded.set(id, { aspects, cuts: state.score.cuts });
   }
+  // What each score's layout is known from: its cuts, or that its file is gone, or that it has no layout yet.
+  const known = (id: string): Known => {
+    const l = loaded.get(id);
+    return l ? { kind: 'cuts', cuts: l.cuts, aspects: l.aspects } : byId.has(id) ? { kind: 'none' } : { kind: 'gone' };
+  };
   if (signal.aborted) return;
   // Each setlist's entries drawn at the widths its strip gives, in its mode; an entry in several setlists collects those of each.
   const widths = new Map<string, Map<number, Set<number>>>();
   for (const s of live) {
-    const frames = s.entries.map((e) => { const l = loaded.get(e.scoreId); return l ? pack(excerptCuts(l.cuts, e), l.aspects) : []; });
-    setlistPageWidths(frames, !!s.continuous, W, H, scale, smallestScale()).forEach((byPage, i) => {
+    const frames = s.entries.map((e) => entryFrames(e, known(e.scoreId)));
+    setlistPageWidths(frames, readContinuously(s, known), W, H, scale, smallestScale()).forEach((byPage, i) => {
       const e = s.entries[i], keys: string[] = [];
       if (!loaded.has(e.scoreId)) return;
       const have = widths.get(e.scoreId) ?? new Map<number, Set<number>>();

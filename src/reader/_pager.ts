@@ -8,8 +8,8 @@ import type { SourceFile } from '../originals/types';
 import { layStrip, landingIndex, screenStarts, type StripLayout } from '../render/strip';
 import { frameOf, pack, placeholder, type Frame } from '../scores/frames';
 import { knownAspects } from '../originals/read/original';
+import { canBeContinuous, entryFrames, knownFrom, readContinuously, type Known } from '../setlists/layout';
 import { loadSavedScore } from '../scores/store';
-import type { Aspects, Score } from '../scores/model';
 import { advance, smallestScale } from '../settings/turning';
 import { dpr } from '../ui/dom';
 import { failed, failedOnce } from '../ui/failure';
@@ -40,8 +40,6 @@ export interface PagerHost {
   changed(): void;
   /** Back to the library. */
   leave(): void;
-  /** Reading a setlist whose setlist is continuous: every entry's frames on one strip. */
-  continuous(): boolean;
 }
 
 export class Pager {
@@ -55,7 +53,7 @@ export class Pager {
   private perItem: Frame[][] = [];
   /** Saved scores and aspects of items not open, to lay their frames out; null when there are none. */
   private workAt: { k: number; first: number } | null = null;
-  private known = new Map<string, { score: Score; aspects: Aspects } | null>();
+  private known = new Map<string, Known>();
 
   constructor(private host: PagerHost, private screen: Screen, private desk: ToolDesk) {}
 
@@ -124,28 +122,40 @@ export class Pager {
   /** Frame `i` of the strip: its item and its frame within the item. */
   locate(i: number): { k: number; f: number } { return this.run ? locate(this.run, i) : { k: this.index, f: i }; }
 
-  /** Item k's frames: from its open score; else from its saved record and known aspects; else one placeholder frame. */
-  private knownFrames(k: number): Frame[] {
-    const it = this.items[k];
-    if (it.missing || it.needsAccess) return [placeholder()];
-    const open = this.host.scores.get(it.scoreId);
-    const saved = open ?? this.known.get(it.scoreId);
-    const score = open ? open.state.score : saved && 'score' in saved ? saved.score : undefined;
-    const aspects = open ? open.aspects : saved && 'aspects' in saved ? saved.aspects : undefined;
-    if (!score || !aspects) return [placeholder()];
-    const frames = pack(this.host.reading.playedCuts(k, score.cuts), aspects);
-    return frames.length ? frames : [placeholder()];
+  /** What is known of a score, to lay out what entries play of it: its open state, else what was loaded for it (`loadKnown`). */
+  private knownOf(scoreId: string): Known {
+    const item = this.items.find((it) => it.scoreId === scoreId);
+    if (item?.needsAccess) return { kind: 'none' };
+    if (item?.missing) return { kind: 'gone' };
+    const open = this.host.scores.get(scoreId);
+    if (open) return { kind: 'cuts', cuts: open.state.score.cuts, aspects: open.aspects };
+    return this.known.get(scoreId) ?? { kind: 'none' };
   }
 
-  /** Continuous: load what lets the items not open be laid out (saved scores and aspects), once each. */
+  /** Item k's frames: its entry's, from what is known of its score. */
+  private knownFrames(k: number): Frame[] {
+    const entry = this.host.reading.entry(k);
+    return entry ? entryFrames(entry, this.knownOf(entry.scoreId)) : [placeholder()];
+  }
+
+  /** In a setlist: load what lets the scores not open be laid out (saved scores and shapes), once each. */
   private async loadKnown() {
     const { host } = this;
     await Promise.all(this.items.map(async (it) => {
       if (it.missing || it.needsAccess || host.scores.get(it.scoreId) || this.known.has(it.scoreId)) return;
-      const [score, aspects] = await Promise.all([loadSavedScore(it.scoreId).catch(() => undefined), knownAspects(it.scoreId).catch(() => undefined)]);
-      this.known.set(it.scoreId, score && aspects ? { score, aspects } : null);
+      const [saved, aspects] = await Promise.all([loadSavedScore(it.scoreId).catch(() => undefined), knownAspects(it.scoreId).catch(() => undefined)]);
+      this.known.set(it.scoreId, knownFrom(it.scoreId, saved, aspects, !!it.original));
     }));
   }
+
+  /** Whether the setlist read can be read as one score: none of its entries has no layout. Needs `loadKnown` done. */
+  canContinue(): boolean {
+    const s = this.host.reading.setlist;
+    return !!s && canBeContinuous(s, (id) => this.knownOf(id));
+  }
+
+  /** Reading a setlist as one score now: it is set so and can be, as decided when it was opened. */
+  get continuous(): boolean { return this.run !== null; }
 
   /** Continuous: the strip again, every item's frames end to end. */
   private lay() {
@@ -178,10 +188,11 @@ export class Pager {
     this.desk.deselect();
     if (k !== this.k) { host.dismissEditor(); host.info('Opening…'); }
     await host.scores.ensure(k, true);
-    if (host.continuous()) await this.loadKnown();
+    const setlist = host.reading.setlist;
+    if (setlist) await this.loadKnown();
     if (seq !== this.goSeq || host.scores.closed) return;
     this.opening = false;
-    if (host.continuous()) {
+    if (setlist && readContinuously(setlist, (id) => this.knownOf(id))) {
       this.lay();
       const own = this.perItem[k];
       const f = at === 'last' ? own.length - 1 : at && at !== 'first' ? frameOf(own, at) : 0;

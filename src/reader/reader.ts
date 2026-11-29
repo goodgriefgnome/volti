@@ -170,7 +170,7 @@ class Reader {
       screen: this.screenEl,
       toast: this.toast,
       item: (k) => this.items[k ?? this.pager.k],
-      continuous: () => !!this.reading.setlist?.continuous,
+      continuous: () => this.pager.continuous,
       locate: (i) => this.pager.locate(i),
       count: (k) => this.pager.itemFrames(k).length,
       ensure: (k) => this.scores.ensure(k, true),
@@ -185,7 +185,7 @@ class Reader {
       setFrame: (f) => { this.pager.frame = f; this.pager.land(); },
       loading: () => this.pager.loading,
       inSetlist: () => !!this.reading.setlistId,
-      nextTitle: () => (this.reading.setlist?.continuous ? undefined : this.items[this.pager.k + 1]?.title),
+      nextTitle: () => (this.pager.continuous ? undefined : this.items[this.pager.k + 1]?.title),
       next: async () => {
         if (this.pager.k + 1 >= this.items.length) return null;
         const cur = await this.scores.ensure(this.pager.k + 1);
@@ -273,7 +273,6 @@ class Reader {
       hideToast: () => this.toast.hide(),
       changed: () => this.syncBar(),
       leave: () => history.back(),
-      continuous: () => !!this.reading.setlist?.continuous,
     }, this.screen, this.desk);
     this.scores.onOpened = () => this.pager.scoreOpened();
     this.changes = new Changes({
@@ -405,7 +404,8 @@ class Reader {
       canUndo: this.changes.canUndo,
       canRedo: this.changes.canRedo,
       advance: advance(),
-      continuous: this.reading.setlistId ? !!this.reading.setlist?.continuous : undefined,
+      // Not offered for a setlist with an entry whose layout isn't known (a password not given, a locked folder).
+      continuous: this.reading.setlistId && this.pager.canContinue() ? !!this.reading.setlist?.continuous : undefined,
     });
     this.scope.hidden = this.reading.what.kind === 'score' || !this.editor.enabled;
     this.root.classList.toggle('writing', this.desk.active !== 'hand');

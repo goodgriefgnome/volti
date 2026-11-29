@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { pack } from '../scores/frames';
 import { aspects, cut, sarabande } from '../scores/testing';
 import { offlinePageWidths, pageWidths, setlistPageWidths } from './screen';
-import { stripPageWidths } from './strip';
+import { layStrip, screenStarts, stripPageWidths, stripScreen } from './strip';
 
 describe('pageWidths', () => {
   it('gives each page the widest of the slots it is drawn into', () => {
@@ -49,5 +49,36 @@ describe('setlistPageWidths', () => {
   it('counts an entry with no frames as one', () => {
     const [a] = setlistPageWidths([two, []], true, 1280, 800, 1, 0.6);
     expect(a).toEqual(offlinePageWidths(two, 1280, 800, 1, 0.6, 3));
+  });
+});
+
+describe('what the strip layouts show is what is pinned offline', () => {
+  const entries = [pack([cut(0), cut(1), cut(2)], aspects), pack([cut(1)], aspects), pack([cut(0), cut(2), cut(1), cut(0)], aspects)];
+  const W = 1280, H = 800, smallest = 0.6;
+  /** The widths of every page on every screen of a layout of `frames`, whichever Advance. */
+  const shown = (frames: ReturnType<typeof pack>, count?: number) => {
+    const layout = layStrip(frames.map((f) => f.aspect), W, H, 1, smallest, count);
+    const out: [number, number][] = [];
+    for (const advance of ['page', 'screen'] as const) {
+      for (const start of screenStarts(layout, advance)) {
+        const sc = stripScreen(layout, start);
+        const on = [...sc.whole, ...(sc.part === undefined ? [] : [sc.part])];
+        for (const [p, w] of pageWidths(on.map((i) => frames[i]), sc.boxes.map((b) => b.w))) out.push([p, w]);
+      }
+    }
+    return out;
+  };
+  it('by score, for each entry', () => {
+    const pinned = setlistPageWidths(entries, false, W, H, 1, smallest);
+    entries.forEach((frames, e) => {
+      for (const [p, w] of shown(frames)) expect(pinned[e].get(p)?.has(w), `entry ${e} page ${p} at ${w}`).toBe(true);
+    });
+  });
+  it('continuous, the whole setlist on one strip', () => {
+    const pinned = setlistPageWidths(entries, true, W, H, 1, smallest);
+    const all = entries.flat();
+    for (const [p, w] of shown(all, all.length)) {
+      expect(pinned.some((m) => m.get(p)?.has(w)), `page ${p} at ${w}`).toBe(true);
+    }
   });
 });
