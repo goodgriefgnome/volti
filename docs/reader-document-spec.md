@@ -2,8 +2,8 @@
 
 What the reader is built on once this work is done. The reader holds one **reader document**: the
 frames it reads, as one strip, and everything about what is read that the rest of the reader asks
-for. Nothing outside the document asks what kind of thing is read. Turning past a document's ends
-goes to its neighbours. How to get there is in `reader-document-plan.md`; where the two disagree,
+for. Nothing outside the document asks what kind of thing is read. Turning past a document's start or
+end goes to the document before or after it. How to get there is in `reader-document-plan.md`; where the two disagree,
 this file wins.
 
 The words strip, screen, whole, part, fitted size and Advance are `page-turning-spec.md`'s. Its
@@ -50,8 +50,6 @@ Everything stays as it is except:
   an interface with one implementation for each.
 - **Frame index.** A frame's place in its document's frames, from 0. It is the only number for a
   frame outside the document.
-- **Neighbours.** The documents before and after a document: the one turning past its start or its
-  end goes to.
 - **No layout.** An entry has no layout when its pages' shapes have never been measured but its file
   might be readable later: a PDF that needs a password and has never been opened, or a file in a
   locked folder. An entry whose file is gone, and whose shapes aren't known, isn't counted as
@@ -66,7 +64,7 @@ gets `Item`, `Run` and `setWork` as retired spellings.
 
 ### Kinds
 
-| Document | Its frames | Its neighbours |
+| Document | Its frames | Its adjacent documents |
 | --- | --- | --- |
 | A score | the score's, every cut | the library's previous and next scores, in the library's order |
 | A named excerpt | the excerpt's cuts | none |
@@ -103,9 +101,9 @@ Everything is asked by frame index. The document resolves the score and the entr
 - **Where to land:** `indexOf(cut: string, near?: number): number`. This is the index of the frame
   holding `cut`. When two excerpts in the document hold it, it is the one nearest `near`. It is -1
   when no frame holds it.
-- **Neighbours:** `previous(): Promise<ReaderDocument | null>` and `next(): Promise<ReaderDocument |
+- **Adjacent documents:** `previous(): Promise<ReaderDocument | null>` and `next(): Promise<ReaderDocument |
   null>`. They are made when asked for, from the setlists and the library as they are then, and never
-  kept. An edit here can change what a neighbouring entry plays.
+  kept. An edit here can change what an adjacent entry plays.
 - **Continuous:** `continuous: 'none' | 'off' | 'on' | 'unavailable'`. It is `'none'` outside a
   setlist, and `'unavailable'` when the setlist is set continuous but an entry has no layout.
   `toggled(i): { document: ReaderDocument; index: number } | null` gives the other mode's document
@@ -204,7 +202,7 @@ the reader resolves its score through `scoreAt`.
 ## The pager and the screen
 
 - The **pager** holds the document and the screen's first frame index. It turns, lands, and goes to
-  the neighbours. No other part reads or writes them.
+  the adjacent documents. No other part reads or writes them.
 - The pager hands the **screen** what to show: the frames, their strip layout, the first frame
   index, the page info, what fills the empty stretch, and each frame's open score or why it has
   none. The screen doesn't read or set the pager's state. Its host keeps the DOM, the toast,
@@ -236,7 +234,7 @@ the reader resolves its score through `scoreAt`.
 ## Decisions made here that weren't discussed
 
 1. The four kinds are four implementations of one interface. A named excerpt doesn't reuse the
-   score's, because its neighbours, title and menus differ.
+   score's, because its adjacent documents, title and menus differ.
 2. `setlists/` holds every setlist in memory while the reader is open, and the library loads them
    again on coming back, as now. One copy for the whole app is a separate piece of work.
 3. Undo puts back exactly what the edit changed, rather than following the edit backwards.
