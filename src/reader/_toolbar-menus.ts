@@ -16,7 +16,7 @@ import { button, el } from '../ui/dom';
 import { buttonRow, closeOverlay, showDialog, showMenu, type MenuItem } from '../ui/overlay';
 import type { OpenScore } from './_open-scores';
 import type { Reading } from './_reading';
-import type { Saver } from './_saver';
+import type { LiveSetlists } from '../setlists/live';
 import type { Toolbar } from './_toolbar';
 import { showTitleMenu } from './_title-menu';
 import { failed, failedOnce } from '../ui/failure';
@@ -25,7 +25,7 @@ import { failed, failedOnce } from '../ui/failure';
 export interface MenusHost {
   reading: Reading;
   toolbar: Toolbar;
-  saver: Saver;
+  live: LiveSetlists;
   /** The library's scores: for Add scores, and the subfolders to move a score to. */
   library: readonly SourceFile[];
   /** The item being read. */
@@ -99,15 +99,14 @@ export class ReaderMenus {
     const { reading } = this.h, it = reading.items[0], cur = this.current;
     const what = (cur && reading.excerptName(0, cur.state.score, cur.aspects)) ?? it.title;
     const add = (s: Setlist) => {
-      reading.addTo(reading.setlists.find((x) => x.id === s.id) ?? s);
+      reading.addTo(this.h.live.get(s.id) ?? s);
       void saveLastAddedTo(s.id).catch((e) => failedOnce('save the setlist last added to', e));
-      this.h.saver.soon();
       this.h.say(`Added “${what}” to “${s.title}”.`);
     };
-    const d = defaultSetlist(reading.setlists, lastAddedTo);
+    const d = defaultSetlist(this.h.live.all, lastAddedTo);
     return [
       ...(d ? [{ label: `Add to “${d.title}”`, run: () => add(d) }] : []),
-      { label: 'Add to setlist…', run: () => pickSetlist(anchor, `Add “${what}” to`, reading.setlists, add, it.scoreId) },
+      { label: 'Add to setlist…', run: () => pickSetlist(anchor, `Add “${what}” to`, this.h.live.all, add, it.scoreId) },
     ];
   }
 
@@ -141,15 +140,13 @@ export class ReaderMenus {
     const { reading } = this.h, s = reading.setlist;
     if (!s) return;
     const change = (next: Setlist) => {
-      reading.setlists = withSetlist(reading.setlists, next);
-      this.h.saver.soon();
+      this.h.live.change(withSetlist(this.h.live.all, next));
     };
     showMenu(anchor, s.title, [
       { label: 'Rename…', run: () => askSetlistName('Rename setlist', s.title, 'Rename', (title) => change({ ...reading.setlist!, title })) },
       { label: 'Duplicate', run: () => {
         const c = duplicate(s);
-        reading.setlists = [c, ...reading.setlists];
-        this.h.saver.soon();
+        this.h.live.change([c, ...this.h.live.all]);
         this.h.say(`Made “${c.title}”.`);
       } },
       { label: 'Export PDF…', run: () => void this.exportPdf() },
@@ -167,14 +164,14 @@ export class ReaderMenus {
       el('p', '', 'The scores, with their cuts and markings, stay in the library.'),
       buttonRow(button('Cancel', closeOverlay), button('Delete', async () => {
         closeOverlay();
-        const { reading } = this.h, all = reading.setlists;
+        const all = this.h.live.all;
         try {
           await deleteSetlist(all, s.id);
         } catch (e) {
           this.h.say(failed('delete', e, s.title));
           return;
         }
-        reading.setlists = all.filter((x) => x.id !== s.id);
+        this.h.live.change(all.filter((x) => x.id !== s.id));
         this.h.leave();
       }, 'danger')),
     );
@@ -187,7 +184,7 @@ export class ReaderMenus {
     if (!(await this.h.access())) return;
     this.h.dismiss();
     // The export reads the scores as saved.
-    await this.h.saver.flush();
+    await this.h.live.flush();
     const parts: ExportPart[] = [], missing: string[] = [];
     reading.items.forEach((it, k) => {
       if (it.original && !it.missing) parts.push({ original: it.original, excerpt: reading.excerpt(k) });

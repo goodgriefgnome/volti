@@ -2,10 +2,12 @@
 // until a save that failed succeeds.
 
 import { scoreEntries } from '../scores/store';
-import { saveChanged } from '../setlists/store';
-import { type Setlist } from '../setlists/model';
 import type { State } from '../scores/model';
-import type { OpenScore } from './_open-scores';
+import type { Setlist } from './model';
+import { saveChanged } from './store';
+
+/** Something to save with the setlists: a score's state, read when the write happens. */
+export interface Saved { readonly id: string; readonly state: State }
 
 /** How soon after a change it is written. */
 const SAVE_MS = 500;
@@ -20,7 +22,7 @@ export const _RETRY_MS = 5000;
  */
 export class Saver {
   /** Scores with changes not yet written. */
-  private dirty = new Set<OpenScore>();
+  private dirty = new Set<Saved>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   /** The writes, one after another. */
   private writing: Promise<void> = Promise.resolve();
@@ -31,7 +33,7 @@ export class Saver {
   /** `saved` is the setlists as last written. */
   constructor(private setlists: () => readonly Setlist[], private saved: readonly Setlist[], private failed: (e: unknown) => void = () => {}) {}
 
-  soon(score?: OpenScore) {
+  soon(score?: Saved) {
     if (score) this.dirty.add(score);
     this.later(SAVE_MS);
   }
@@ -61,7 +63,7 @@ export class Saver {
     this.timer = undefined;
     if (this.stopped) return;
     // The state of each score as written: one changed again while it is written stays dirty.
-    const states = new Map<OpenScore, State>([...this.dirty].map((d) => [d, d.state]));
+    const states = new Map<Saved, State>([...this.dirty].map((d) => [d, d.state]));
     const setlists = this.setlists(), before = this.saved;
     if (!states.size && setlists === before) return;
     try {

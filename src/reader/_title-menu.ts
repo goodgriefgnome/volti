@@ -103,8 +103,7 @@ export function showTitleMenu(h: MenusHost) {
       dragToReorder(grip, li, list, i, (to) => {
         const s = reading.setlist;
         if (!s) return;
-        reading.setlists = withSetlist(reading.setlists, moveEntry(s, i, to));
-        h.saver.soon();
+        h.live.change(withSetlist(h.live.all, moveEntry(s, i, to)));
         h.relisted(reading.items[h.k()]?.entryId);
         showTitleMenu(h);
       });
@@ -149,12 +148,12 @@ function source(cur: OpenScore): ExcerptSource {
 /** Changing the open score's named excerpts from the reader, saved with the score. */
 function excerptHost(h: MenusHost, cur: OpenScore): NamedExcerptHost {
   return {
-    setlists: h.reading.setlists,
+    setlists: h.live.all,
     aspects: cur.aspects,
     save: (score, setlists) => {
       cur.state = { ...cur.state, score };
-      if (setlists) h.reading.setlists = setlists;
-      h.saver.soon(cur);
+      if (setlists) h.live.change(setlists);
+      h.live.saveScore(cur);
       h.retitle();
     },
     say: (t) => h.say(t),
@@ -180,7 +179,7 @@ async function changeEntry(h: MenusHost, k: number) {
     done: (excerpt) => {
       reading.play(k, excerpt);
       // The score too: one opened for the first time isn't saved yet, and the excerpt names its cuts.
-      h.saver.soon(cur);
+      h.live.saveScore(cur);
       if (k === h.k()) h.replay(); else void h.relisted(reading.items[h.k()]?.entryId);
     },
   });
@@ -205,8 +204,7 @@ function removeEntry(h: MenusHost, k: number, again: Reopen) {
   if (!s || !e) return;
   const title = reading.items[k].title, at = s.entries.indexOf(e), wasRead = k === h.k();
   const readId = reading.items[h.k()]?.entryId;
-  reading.setlists = withSetlist(reading.setlists, { ...s, entries: s.entries.filter((x) => x !== e) });
-  h.saver.soon();
+  h.live.change(withSetlist(h.live.all, { ...s, entries: s.entries.filter((x) => x !== e) }));
   again.after(wasRead ? h.relisted(undefined, at) : h.relisted(readId));
   if (!reading.setlist?.entries.length) { again.cancel(); return; }
   h.say(`Removed “${title}” from “${s.title}”.`, ['Undo', () => {
@@ -214,8 +212,7 @@ function removeEntry(h: MenusHost, k: number, again: Reopen) {
     if (!now) return;
     const entries = [...now.entries];
     entries.splice(Math.min(at, entries.length), 0, e);
-    reading.setlists = withSetlist(reading.setlists, { ...now, entries });
-    h.saver.soon();
+    h.live.change(withSetlist(h.live.all, { ...now, entries }));
     void h.relisted(wasRead ? e.id : readId);
   }]);
 }
@@ -224,7 +221,7 @@ function removeEntry(h: MenusHost, k: number, again: Reopen) {
 async function addScores(h: MenusHost) {
   const { reading } = h, originals = h.library;
   // The scores as saved: a preview opens them from there.
-  await h.saver.flush();
+  await h.live.flush();
   const saved = await Promise.all(originals.map((o) => loadSavedScore(o.id)));
   const s = reading.setlist;
   if (!s) { showTitleMenu(h); return; }
@@ -242,9 +239,8 @@ async function addScores(h: MenusHost) {
       if (!now) return;
       // The scores excerpts were picked from too, so the excerpts and the cuts they name agree.
       for (const x of scores) void saveScore(x.state).catch((e) => h.say(failed('save the excerpts picked', e)));
-      reading.setlists = withSetlist(reading.setlists, addEntries(now, entries));
+      h.live.change(withSetlist(h.live.all, addEntries(now, entries)));
       void saveLastAddedTo(now.id).catch((e) => failedOnce('save the setlist last added to', e));
-      h.saver.soon();
       void h.relisted(reading.items[h.k()]?.entryId);
       h.say(`Added ${plural(entries.length, 'score')} to “${now.title}”.`);
     },
@@ -271,7 +267,7 @@ async function changeNamed(h: MenusHost, x: NamedExcerpt) {
   changeNamedExcerpt(source(cur), x, excerptHost(h, cur), (to) => {
     if (!isRead) return;
     reading.play(h.k(), to);
-    h.saver.soon(cur);
+    h.live.saveScore(cur);
     h.replay();
   });
   reopenAfter(h);

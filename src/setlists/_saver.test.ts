@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cut, state } from '../scores/testing';
-import type { Setlist } from '../setlists/model';
-import type { OpenScore } from './_open-scores';
+import type { Setlist } from './model';
+import type { State } from '../scores/model';
 import { Saver, _RETRY_MS } from './_saver';
 
 const saveChanged = vi.hoisted(() => vi.fn<(all: readonly Setlist[], before: readonly Setlist[], also: [string, unknown][]) => Promise<void>>());
-vi.mock('../setlists/store', () => ({ saveChanged }));
+vi.mock('./store', () => ({ saveChanged }));
 
-const open = (): OpenScore => ({ id: 'p', aspects: [1], state: state([cut(0)]) });
+const open = (): { id: string; state: State } => ({ id: 'p', state: state([cut(0)]) });
 /** The score states each write held. */
 const written = () => saveChanged.mock.calls.map(([, , also]) => also.filter(([k]) => k.startsWith('score:')).map(([, v]) => v));
 

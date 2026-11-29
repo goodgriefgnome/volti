@@ -1,12 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { setName } from '../scores/excerpts';
 import type { State } from '../scores/model';
 import { aspects, cut, state } from '../scores/testing';
 import { newEntry, newSetlist, type Setlist } from '../setlists/model';
+import { LiveSetlists } from '../setlists/live';
 import { Reading } from './_reading';
 import { _titleRows } from './_title-menu';
 import type { MenusHost } from './_toolbar-menus';
 import type { OpenScore } from './_open-scores';
+
+vi.mock('../setlists/store', () => ({ saveChanged: vi.fn().mockResolvedValue(undefined) }));
+const live = (s: Setlist[] = []) => new LiveSetlists(s, () => {});
 
 /** Three pages; "Kyrie" is the first two, "Gloria" the third. */
 const mass = () => {
@@ -33,7 +37,7 @@ describe('_titleRows', () => {
     const { s, b } = mass();
     const e1 = newEntry('p'), e2 = { ...newEntry('p'), last: b.id };
     const set: Setlist = { ...newSetlist('Spring'), entries: [e1, e2] };
-    const r = new Reading([{ scoreId: 'p', title: 'Mass', entryId: e1.id }, { scoreId: 'p', title: 'Mass', entryId: e2.id }], { kind: 'setlist', id: set.id }, [set]);
+    const r = new Reading([{ scoreId: 'p', title: 'Mass', entryId: e1.id }, { scoreId: 'p', title: 'Mass', entryId: e2.id }], { kind: 'setlist', id: set.id }, live([set]));
     const calls: string[] = [];
     const rows = _titleRows(host(r, 1, { 0: opened(s), 1: opened(s) }, calls));
     expect(rows.map((x) => [x.label, x.current])).toEqual([['1. Mass', false], ['2. Mass · Kyrie', true]]);
@@ -45,26 +49,26 @@ describe('_titleRows', () => {
 
   it('gives Whole score first, then the excerpts in library order', () => {
     const { s } = mass();
-    const r = new Reading([{ scoreId: 'p', title: 'Mass' }], { kind: 'score' }, []);
+    const r = new Reading([{ scoreId: 'p', title: 'Mass' }], { kind: 'score' }, live());
     const rows = _titleRows(host(r, 0, { 0: opened(s) }));
     expect(rows.map((x) => [x.label, x.current])).toEqual([['Whole score', true], ['Kyrie', false], ['Gloria', false]]);
   });
 
   it('gives Whole score no swap or bin, and each excerpt both', () => {
     const { s } = mass();
-    const r = new Reading([{ scoreId: 'p', title: 'Mass' }], { kind: 'score' }, []);
+    const r = new Reading([{ scoreId: 'p', title: 'Mass' }], { kind: 'score' }, live());
     const rows = _titleRows(host(r, 0, { 0: opened(s) }));
     expect(rows.map((x) => [!!x.change, !!x.remove, x.index])).toEqual([[false, false, undefined], [true, true, undefined], [true, true, undefined]]);
   });
 
   it('has only Whole score before the score is open', () => {
-    const r = new Reading([{ scoreId: 'p', title: 'Mass' }], { kind: 'score' }, []);
+    const r = new Reading([{ scoreId: 'p', title: 'Mass' }], { kind: 'score' }, live());
     expect(_titleRows(host(r, 0, {})).map((x) => x.label)).toEqual(['Whole score']);
   });
 
   it('marks the named excerpt being read', () => {
     const { s, c } = mass();
-    const r = new Reading([{ scoreId: 'p', title: 'Mass' }], { kind: 'excerpt', excerpt: { first: c.id } }, []);
+    const r = new Reading([{ scoreId: 'p', title: 'Mass' }], { kind: 'excerpt', excerpt: { first: c.id } }, live());
     const calls: string[] = [];
     const rows = _titleRows(host(r, 0, { 0: opened(s) }, calls));
     expect(rows.map((x) => [x.label, x.current])).toEqual([['Whole score', false], ['Kyrie', false], ['Gloria', true]]);

@@ -14,6 +14,7 @@ import { type Hatches } from '../render/draw';
 import { type Aspects, type NamedExcerpt, type State } from '../scores/model';
 import type { Frame } from '../scores/frames';
 import { loadSetlists } from '../setlists/store';
+import { LiveSetlists } from '../setlists/live';
 import { type Setlist } from '../setlists/model';
 import { closeOverlay } from '../ui/overlay';
 import { buttonStatus } from '../face/button-status';
@@ -139,6 +140,7 @@ class Reader {
   private barObserver = new ResizeObserver(() => this.barResized());
 
   private reading: Reading;
+  private live: LiveSetlists;
   private menus: ReaderMenus;
   /** Scores' files renamed, moved or removed here, for the library to show on going back. */
 
@@ -155,7 +157,8 @@ class Reader {
     /** Full screen already asked for at the tap, if it was; the first screen is drawn once it settles. */
     fullscreen?: Promise<void>,
   ) {
-    this.reading = new Reading(items, what, setlists);
+    this.live = new LiveSetlists(setlists, (e) => this.say(`${failed('save your changes', e)} Volti keeps trying.`));
+    this.reading = new Reading(items, what, this.live);
     this.stopShowingFailures = showFailuresWith((t) => this.say(t));
     this.scores = new OpenScores(items, first);
     this.zoomer = new StageZoom({
@@ -277,9 +280,9 @@ class Reader {
     this.scores.onOpened = () => this.pager.scoreOpened();
     this.changes = new Changes({
       reading: this.reading,
+      live: this.live,
       changed: () => this.syncBar(),
-      saveFailed: (e) => this.say(`${failed('save your changes', e)} Volti keeps trying.`),
-    }, this.pager, this.screen, setlists);
+    }, this.pager, this.screen);
     this.access = new FolderAccess({
       scores: this.scores,
       say: (t) => this.say(t),
@@ -306,7 +309,7 @@ class Reader {
     this.menus = new ReaderMenus({
       reading: this.reading,
       toolbar: this.toolbar,
-      saver: this.changes.saver,
+      live: this.live,
       k: () => this.pager.k,
       open: (k) => this.scores.get(this.items[k].scoreId),
       goTo: (k, at) => void this.pager.goTo(k, at, true),
@@ -484,7 +487,6 @@ class Reader {
     // The cut of the first frame on the screen, when it has one (a placeholder has none).
     const at = first && first.k === k ? first.frame.items[0]?.cut.id : undefined;
     this.reading.setMode(!setlist.continuous);
-    this.changes.saver.soon();
     void this.pager.goTo(k, at ?? 'first');
   }
 
@@ -536,7 +538,7 @@ class Reader {
     if (document.visibilityState === 'visible') void this.requestWake();
     else {
       this.watchEvent({ kind: 'pageHidden' });
-      void this.changes.saver.flush().catch(() => {});
+      void this.live.flush().catch(() => {});
     }
   };
 
@@ -583,11 +585,11 @@ class Reader {
    */
   private async savedForClosing(): Promise<boolean> {
     try {
-      await this.changes.saver.flush();
+      await this.live.flush();
       return true;
     } catch {
       if (this.leaveUnsaved) {
-        this.changes.saver.stop();
+        this.live.stop();
         return true;
       }
       this.leaveUnsaved = true;

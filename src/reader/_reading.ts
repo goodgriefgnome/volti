@@ -1,12 +1,13 @@
-// What the reader reads, apart from the screen: the items read in order, whether they are a score,
-// a named excerpt or a setlist, and the setlists, which edits to a score keep in step. Pure: no
+// What the reader reads, apart from the screen: the items read in order, and whether they are a
+// score, a named excerpt or a setlist (which the live setlists, setlists/live.ts, hold). Pure: no
 // DOM, no storage; reader.ts shows and saves what changes here.
 
-import { type Excerpt, ends, excerptName, followEdit, followExcerpts, excerptCuts } from '../scores/excerpts';
+import { type Excerpt, ends, excerptName, followEdit, excerptCuts } from '../scores/excerpts';
 import { titleOf } from '../originals/path-utils';
 import { type SourceFile } from '../originals/types';
-import type { Aspects, Cut, Score, State } from '../scores/model';
-import { addEntries, followScore, setContinuous, setEntryExcerpt, withSetlist, type Entry, type Setlist } from '../setlists/model';
+import type { Aspects, Cut, Score } from '../scores/model';
+import type { LiveSetlists, Undo } from '../setlists/live';
+import { addEntries, setContinuous, setEntryExcerpt, withSetlist, type Entry, type Setlist } from '../setlists/model';
 import type { Item } from './_open-scores';
 
 /**
@@ -26,14 +27,11 @@ export function setlistItems(s: Setlist, originals: ReadonlyMap<string, SourceFi
   });
 }
 
-/** What a Reading is at one moment, for undo. */
-export interface ReadingSnapshot { what: ReadingKind; setlists: readonly Setlist[] }
-
 export class Reading {
-  constructor(readonly items: Item[], public what: ReadingKind, public setlists: readonly Setlist[]) {}
+  constructor(readonly items: Item[], public what: ReadingKind, readonly live: LiveSetlists) {}
 
   get setlistId(): string | null { return this.what.kind === 'setlist' ? this.what.id : null; }
-  get setlist(): Setlist | undefined { return this.setlists.find((s) => s.id === this.setlistId); }
+  get setlist(): Setlist | undefined { return this.setlistId ? this.live.get(this.setlistId) : undefined; }
 
   /** In a setlist, the entry item k is. */
   entry(k: number): Entry | undefined {
@@ -58,32 +56,28 @@ export class Reading {
     return excerpt ? excerptName(score, excerpt, aspects) : null;
   }
 
-  /**
-   * Take an edit to item k's score, `s` being the score after it and `before` its cuts before:
-   * the score's named excerpts, the excerpt read, and every setlist's entries of the score follow
-   * the edit. Pages inserted at the edges of the excerpt being read join it, wherever it is
-   * played. Returns the edit with the score's named excerpts moved.
-   */
-  edited(k: number, scoreId: string, before: readonly Cut[], s: State): State {
-    const after = s.score.cuts, grow = this.what.kind === 'score' ? undefined : this.excerpt(k);
-    const excerpts = followExcerpts(s.score.excerpts, before, after, grow);
-    if (excerpts !== s.score.excerpts) s = { ...s, score: { ...s.score, excerpts } };
+  /** The excerpt read, when what is read is a named excerpt, follows an edit of the score's cuts from `before` to `after`. */
+  followEdit(before: readonly Cut[], after: readonly Cut[]) {
     if (this.what.kind === 'excerpt') this.what = { kind: 'excerpt', excerpt: followEdit(this.what.excerpt, before, after, true) };
-    this.setlists = followScore(this.setlists, scoreId, before, after, grow);
-    return s;
+  }
+
+  /** The excerpt pages inserted at the edges of join, when item k is edited: none for a score read on its own. */
+  growing(k: number): Excerpt | undefined {
+    return this.what.kind === 'score' ? undefined : this.excerpt(k);
   }
 
   /** Item k plays `excerpt` instead: in a setlist, its entry; otherwise the excerpt read becomes it. */
-  play(k: number, excerpt: Excerpt) {
+  play(k: number, excerpt: Excerpt): Undo | undefined {
     const entry = this.entry(k), setlist = this.setlist;
-    if (entry && setlist) this.setlists = withSetlist(this.setlists, setEntryExcerpt(setlist, entry.id, excerpt));
-    else this.what = { kind: 'excerpt', excerpt: ends(excerpt) };
+    if (entry && setlist) return this.live.change(withSetlist(this.live.all, setEntryExcerpt(setlist, entry.id, excerpt)));
+    this.what = { kind: 'excerpt', excerpt: ends(excerpt) };
+    return undefined;
   }
 
   /** In a setlist, read it as one score (`on`) or by score. */
   setMode(on: boolean) {
     const setlist = this.setlist;
-    if (setlist) this.setlists = withSetlist(this.setlists, setContinuous(setlist, on));
+    if (setlist) this.live.change(withSetlist(this.live.all, setContinuous(setlist, on)));
   }
 
   /** In a score's own reader: read the whole score, after an excerpt of it. */
@@ -93,7 +87,7 @@ export class Reading {
 
   /** Add what is read (a score, or the excerpt read) to the end of `setlist`, which may be new. */
   addTo(setlist: Setlist) {
-    this.setlists = withSetlist(this.setlists, addEntries(setlist, [{ scoreId: this.items[0].scoreId, excerpt: this.excerpt(0) }]));
+    this.live.change(withSetlist(this.live.all, addEntries(setlist, [{ scoreId: this.items[0].scoreId, excerpt: this.excerpt(0) }])));
   }
 
   /**
@@ -114,12 +108,5 @@ export class Reading {
   /** In a score's own reader: read another score instead. */
   turnTo(it: Item) {
     if (this.what.kind === 'score') this.items[0] = it;
-  }
-
-  snapshot(): ReadingSnapshot { return { what: this.what, setlists: this.setlists }; }
-
-  restore(r: ReadingSnapshot) {
-    this.what = r.what;
-    this.setlists = r.setlists;
   }
 }
