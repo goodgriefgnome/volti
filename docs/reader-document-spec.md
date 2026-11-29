@@ -87,16 +87,16 @@ Everything is asked by frame index. The document resolves the score and the entr
   Frame[] }`. These are the frames of frame `i`'s excerpt, and `from` is the first one's index. The
   cut editor edits the played order of one excerpt. In a continuous document that is only part of
   the frames.
-- **The title for a screen starting at `i`:** `title(i): { position?: string; excerpt?: string;
-  title: string }`. For example "2/5" and "Gymnopédie No. 1", or "Kyrie" and "Mass in B minor".
-- **The score card for a screen starting at `i`:** `card(i): { n: number; of: number; title: string }
-  | null`. It is null outside a setlist. The reader shows the card when the card it gets changes,
-  as when the current entry changes now.
+- **The title for a screen starting at `i`:** `title(i): { position?: { n: number; of: number };
+  excerpt?: string; title: string }`. For example entry 2 of 5 and "Gymnopédie No. 1", or "Kyrie"
+  and "Mass in B minor". `position` is there only in a setlist. The toolbar shows it as "2/5", and
+  the score card as "2 OF 5". The reader shows the score card when the position changes, as when the
+  current entry changes now.
 - **The page info for the whole frames `first`..`last`:** `pageInfo(first, last): string`. This is
   "Page 4 of 4", or "Pages 3–4 of 4", counted among the frames of frame `first`'s excerpt only, as
   `continuous-setlist-spec.md` says.
 - **What fills the empty stretch past the last frame:** `afterText(): string | null`. Reading a setlist
-  by score, that is "Next" and the next entry's title, or "End of the setlist". Read continuously,
+  by score, that is "Next" and the next entry's title (its `title(0)`), or "End of the setlist". Read continuously,
   "End of the setlist". Otherwise null.
 - **Where you are, to save:** `spot(i): LastRead`. That is the setlist and entry, or the score and
   excerpt ends, with frame `i`'s first cut. `last-read` is stored as now.
@@ -246,8 +246,9 @@ the reader resolves its score through `scoreAt`.
    layout. (Agreed with LJ in discussion; listed here so it isn't missed.)
 5. An entry whose file is gone keeps its "Can't find" frame on a continuous strip. It doesn't make
    continuous unavailable.
-6. The page info, the title and the card are strings and parts the document gives, not numbers the
-   reader formats.
+6. The page info and `afterText` are strings the document gives. The title is parts, with the
+   position as numbers, which the toolbar and the score card each format. (The card's own query was
+   dropped in discussion.)
 7. `Frame.items` (the placed cuts on a frame, `scores/frames.ts`) keeps its name here, though it is
    another general word.
 
