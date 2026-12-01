@@ -3,8 +3,8 @@
 // show it and ask for changes.
 
 import type { NamedExcerptHost } from '../dialogs/named-excerpts';
-import type { ExcerptSource } from '../dialogs/thumbnail-strip';
 import type { LibraryScore } from '../dialogs/open-score';
+import type { SetlistHost } from '../dialogs/setlists';
 import type { Excerpt } from '../scores/excerpts';
 import type { FolderStatus, SourceFile } from '../originals/types';
 import type { Aspects, NamedExcerpt, Score } from '../scores/model';
@@ -25,7 +25,6 @@ export interface LibraryHost {
   /** Scores as last saved, and their originals' aspects: for their named excerpts, and the excerpt each entry plays. */
   readonly saved: ReadonlyMap<string, Score>;
   readonly aspects: ReadonlyMap<string, Aspects>;
-  /** The scores whose PDF needs a password not given yet, by id. */
   /** The rows opened (a setlist's scores, a score's named excerpts), by id, while the app runs. */
   readonly openRows: Set<string>;
   readonly toast: Toast;
@@ -37,17 +36,12 @@ export interface LibraryHost {
   originalOf(scoreId: string): SourceFile | undefined;
   /** A score's title, even when its original is missing. */
   titleOf(scoreId: string): string;
-  setlist(id: string): Setlist | undefined;
   /** Keep the setlists' pages saved offline again, as the widths they are drawn at changed. */
   pin(): void;
   /** Change the setlists, save the ones that changed (with `also`, other records that go with them), and show them. */
   change(next: Setlist[], also?: [string, unknown][]): Promise<void>;
   /** Change one setlist. */
   update(s: Setlist): Promise<void>;
-  /** False, having said why, when it couldn't be deleted. */
-  deleteSetlist(s: Setlist): Promise<boolean>;
-  /** Note the setlist scores were just added to, which is the default from now on. */
-  addedTo(id: string): void;
   /** Read the library's root (the scores folder, or the app's own) again, and show it. */
   refresh(): Promise<void>;
   /** Read the scores folder again when asked to, asking for access first if need be, and say what was found. */
@@ -62,24 +56,18 @@ export interface LibraryHost {
   unlock(): Promise<boolean>;
   unlink(): Promise<void>;
 
+  /** Changing setlists and their entries here, saving them as they change. */
+  setlistHost(): SetlistHost;
+  /** Open "Add scores" for setlist `id`. */
+  addScores(id: string): void;
   /** "Add to <default setlist>" and "Add to setlist…" for a score, or `excerpt` of it, called `what`. */
   addToItems(anchor: Element, scoreId: string, what: string, excerpt?: Excerpt): MenuItem[];
   /** Export scores (whole or excerpts of them) as one PDF, named `title` to start with. */
   exportPdf(title: string, what: (Excerpt & { scoreId: string })[]): void;
   /** Changing a score's named excerpts here, saving them as they change. */
   excerptHost(scoreId: string): NamedExcerptHost;
-  /** Open a score's original for a dialog over the library; null, having said why, when it can't be. */
-  openForDialog(o: SourceFile): Promise<LibraryScore | null>;
   /** Open the score for a dialog, then `pick` from it; it closes with the dialog. */
   withPages(o: SourceFile, pick: (sc: LibraryScore) => void): Promise<void>;
-  /** Keep a score opened for a dialog, for naming the excerpts entries play. */
-  remember(sc: ExcerptSource): void;
-
-  /**
-   * After scores are added to a setlist, ask in the background for the passwords Volti doesn't know
-   * yet of their files (see `askPasswordsOf`).
-   */
-  askPasswords(files: readonly SourceFile[]): void;
 
   /** Read a score from where it was left. */
   open(o: SourceFile): void;

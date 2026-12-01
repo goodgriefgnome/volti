@@ -215,10 +215,10 @@ before anything else reads the store; after them, the code reads only the new fo
 an action in `ToolbarActions`, and what it does in `reader/reader.ts` or the part it is about (`ToolDesk`, `Changes`, `Pager`, …) or, for a menu or dialog,
 `reader/_toolbar-menus.ts`.
 
-**An item in a library menu**: the `⋯` menus are built in `library/_setlists-section.ts` (setlists
-and their entries) and `library/_scores-section.ts` (scores and their named excerpts); what they
-change goes through the `LibraryHost`. The reader's `⋯` menu (`reader/_toolbar-menus.ts`, `more`)
-has the same items for what it reads, so add the item there too.
+**An item in a library menu**: a setlist's `⋯` menu is `setlistMenuItems` in `dialogs/setlists.ts`
+(used by both screens), its entries' `⋯` menus are in `library/_setlists-section.ts`, and scores'
+and named excerpts' `⋯` menus are in `library/_scores-section.ts` (and `reader/_documents/_menus.ts`,
+`scoreItems`, for what the reader reads; both get "Add to …" from `addToSetlistItems` in `dialogs/setlists.ts`).
 
 **A dialog**: `ui/ask-text.ts` for one that asks for a line of text; otherwise `showDialog` from
 `ui/overlay.ts`, filled with `el`, `button`, `icon` (and the icon paths beside it) and `buttonRow` from `ui/dom.ts` and `ui/overlay.ts`.

@@ -1,16 +1,12 @@
-// The library's setlists: the list of them, each opening to its scores, with their menus, and the
-// dialogs only they open (Add scores, picking an entry's excerpt, deleting one).
+// The library's setlists: the list of them, each opening to its scores, with their menus and
+// offline rings. What their menus and dialogs do is in dialogs/setlists.ts.
 
-import { askSetlistName } from '../dialogs/setlists';
-import { openAddScores } from '../dialogs/add-scores';
-import { openExcerptPicker } from '../dialogs/excerpt-picker';
+import { askSetlistName, pickEntryExcerpt, removeSetlistEntry, setlistMenuItems } from '../dialogs/setlists';
 import { excerptName } from '../scores/excerpts';
-import { titleOf } from '../originals/path-utils';
-import { scoreEntries } from '../scores/store';
-import { addEntries, duplicate, moveEntry, newSetlist, setEntryExcerpt, withSetlist, type Entry, type Setlist } from '../setlists/model';
+import { moveEntry, newSetlist, type Entry, type Setlist } from '../setlists/model';
 import { button, el, GRIP, icon, plural } from '../ui/dom';
 import { dragToReorder } from '../ui/drag-reorder';
-import { buttonRow, closeOverlay, showDialog, showMenu, whenOverlayCloses } from '../ui/overlay';
+import { showMenu } from '../ui/overlay';
 import type { LibraryHost } from './_host';
 import { offlineText, type OfflineStatus } from '../offline/status';
 import { expandableRow, moreButton } from './_rows';
@@ -53,7 +49,7 @@ export class SetlistsSection {
       const s = newSetlist(name);
       lib.openRows.add(s.id);
       void lib.change([s, ...lib.setlists]);
-      this.addScores(s.id);
+      lib.addScores(s.id);
     })));
 
     this.list.replaceChildren();
@@ -73,17 +69,10 @@ export class SetlistsSection {
     }, 'open row-button');
     play.append(el('span', 'item-title setlist-title', s.title), el('span', 'meta', (s.archived ? 'Archived · ' : '') + plural(s.entries.length, 'score')));
 
-    const now = () => lib.setlist(s.id)!;
-    const more = moreButton(s.title, (at) => showMenu(at, s.title, [
-      { label: 'Add scores…', run: () => this.addScores(s.id) },
-      { label: 'Rename…', run: () => askSetlistName('Rename setlist', s.title, 'Rename', (title) => void lib.update({ ...now(), title })) },
-      { label: 'Duplicate', run: () => this.duplicate(s) },
-      s.entries.length > 0 && { label: 'Export PDF…', run: () => lib.exportPdf(s.title, s.entries) },
-      s.archived
-        ? { label: 'Unarchive', run: () => { void lib.update({ ...now(), archived: false }); lib.toast.say(`Unarchived “${s.title}”.`); } }
-        : { label: 'Archive', run: () => { void lib.update({ ...now(), archived: true }); lib.toast.say(`Archived “${s.title}”.`); } },
-      s.archived && { label: 'Delete…', run: () => this.confirmDelete(s) },
-    ]));
+    const more = moreButton(s.title, (at) => showMenu(at, s.title, setlistMenuItems(lib.setlistHost(), s, {
+      addScores: () => lib.addScores(s.id),
+      exportPdf: () => lib.exportPdf(s.title, s.entries),
+    })));
 
     const row = { more, ring: undefined as HTMLButtonElement | undefined };
     this.rows.set(s.id, row);
@@ -94,7 +83,7 @@ export class SetlistsSection {
     s.entries.forEach((e, i) => entries.append(this.entryRow(s, e, i, entries)));
     if (!s.entries.length) {
       const li = el('li', 'empty-set');
-      li.append(button('Add scores', () => this.addScores(s.id)));
+      li.append(button('Add scores', () => lib.addScores(s.id)));
       entries.append(li);
     }
     return expandableRow({
@@ -134,7 +123,7 @@ export class SetlistsSection {
 
   private entryRow(s: Setlist, e: Entry, i: number, list: HTMLElement): HTMLLIElement {
     const { lib } = this;
-    const title = lib.titleOf(e.scoreId), score = lib.saved.get(e.scoreId), missing = !lib.originalOf(e.scoreId);
+    const o = lib.originalOf(e.scoreId), title = lib.titleOf(e.scoreId), score = lib.saved.get(e.scoreId), missing = !o;
     const excerpt = score ? excerptName(score, e, lib.aspects.get(e.scoreId)) : null;
     const li = el('li', 'entry');
     const handle = button('', () => {}, 'quiet icon-button handle');
@@ -149,87 +138,10 @@ export class SetlistsSection {
     const more = moreButton(title, (at) => showMenu(at, title, [
       i > 0 && { label: 'Move up', run: () => void lib.update(moveEntry(s, i, i - 1)) },
       i < s.entries.length - 1 && { label: 'Move down', run: () => void lib.update(moveEntry(s, i, i + 1)) },
-      !missing && { label: 'Change excerpt…', run: () => void this.pickExcerpt(s, e) },
-      { label: 'Remove from setlist', run: () => this.removeEntry(s, e) },
+      o && { label: 'Change excerpt…', run: () => void lib.withPages(o, (sc) => pickEntryExcerpt(sc, title, s.id, e.id, lib.setlistHost())) },
+      { label: 'Remove from setlist', run: () => { removeSetlistEntry(lib.setlistHost(), s.id, e.id, title); } },
     ]));
     li.append(handle, el('span', 'num', String(i + 1)), open, more);
     return li;
-  }
-
-  private removeEntry(s: Setlist, e: Entry) {
-    const { lib } = this, at = s.entries.indexOf(e);
-    void lib.update({ ...s, entries: s.entries.filter((x) => x !== e) });
-    lib.toast.say(`Removed “${lib.titleOf(e.scoreId)}” from “${s.title}”.`, ['Undo', () => {
-      const now = lib.setlist(s.id);
-      if (!now) return;
-      const entries = [...now.entries];
-      entries.splice(Math.min(at, entries.length), 0, e);
-      void lib.update({ ...now, entries });
-    }]);
-  }
-
-  private duplicate(s: Setlist) {
-    const c = duplicate(s);
-    this.lib.openRows.add(c.id);
-    void this.lib.change([c, ...this.lib.setlists]);
-    this.lib.toast.say(`Made “${c.title}”.`);
-  }
-
-  /** Only an archived setlist can be deleted. */
-  private confirmDelete(s: Setlist) {
-    const d = showDialog(`Delete “${s.title}”?`);
-    d.append(
-      el('p', '', 'The scores, with their cuts and markings, stay in the library.'),
-      buttonRow(button('Cancel', closeOverlay), button('Delete', async () => {
-        closeOverlay();
-        if (await this.lib.deleteSetlist(s)) this.lib.toast.say(`Deleted “${s.title}”.`);
-      }, 'danger')),
-    );
-  }
-
-  /** Open "Add scores" for setlist `id`; what's picked goes at the end. */
-  private addScores(id: string) {
-    const { lib } = this, s = lib.setlist(id);
-    if (!s) return;
-    openAddScores({
-      setlist: s,
-      originals: lib.originals,
-      saved: lib.saved,
-      askPasswords: (files) => lib.askPasswords(files),
-      open: (o) => lib.openForDialog(o),
-      add: (entries, scores) => {
-        const now = lib.setlist(id);
-        if (!now) return;
-        lib.openRows.add(id);
-        lib.addedTo(id);
-        for (const x of scores) lib.remember(x);
-        // The scores excerpts were picked from too, so the excerpts and the cuts they name agree.
-        void lib.change(withSetlist(lib.setlists, addEntries(now, entries)), scores.flatMap((x) => scoreEntries(x.state)));
-        lib.toast.say(`Added ${plural(entries.length, 'score')} to “${now.title}”.`);
-      },
-    });
-  }
-
-  /** Pick the cuts an entry plays, over the library. */
-  private async pickExcerpt(s: Setlist, e: Entry) {
-    const { lib } = this, o = lib.originalOf(e.scoreId);
-    if (!o) return;
-    const sc = await lib.openForDialog(o);
-    if (!sc) return;
-    openExcerptPicker({
-      ...sc,
-      question: `Which part of “${titleOf(o.path)}” does entry ${s.entries.indexOf(e) + 1} play?`,
-      verb: 'This entry plays',
-      named: true,
-      excerpt: e,
-      done: (excerpt) => {
-        const now = lib.setlist(s.id);
-        if (!now) return;
-        lib.remember(sc);
-        // The score too: one never opened isn't saved yet, and the excerpt names its cuts.
-        void lib.change(withSetlist(lib.setlists, setEntryExcerpt(now, e.id, excerpt)), scoreEntries(sc.state));
-      },
-    });
-    whenOverlayCloses(() => sc.close());
   }
 }

@@ -2,7 +2,7 @@
 // setlists), saving changes to them, and opening the reader. The parts it shows are their own
 // files: the folder banner, the setlists and the scores, each given this as its LibraryHost.
 
-import { pickSetlist } from '../dialogs/setlists';
+import { addScoresToSetlist, addToSetlistItems, type SetlistHost } from '../dialogs/setlists';
 import { askPasswordsOf } from '../dialogs/passwords';
 import { openExportPdf } from '../dialogs/export-pdf';
 import { openScore, type LibraryScore } from '../dialogs/open-score';
@@ -20,11 +20,11 @@ import { inboxFiles, leftInApp } from '../originals/incoming-files';
 import { type FolderStatus, type SourceFile } from '../originals/types';
 import { openReader, type ToRead } from '../reader/reader';
 import { knownAspects } from '../originals/read/original';
-import { loadSavedScore, scoreEntry } from '../scores/store';
+import { loadSavedScore, scoreEntries, scoreEntry } from '../scores/store';
 import { type Aspects, type NamedExcerpt, type Score } from '../scores/model';
-import { addEntries, defaultSetlist, withSetlist, type Setlist } from '../setlists/model';
-import { deleteSetlist, loadLastAddedTo, loadSetlists, saveChanged, saveLastAddedTo } from '../setlists/store';
-import { closeOverlay, showMenu, whenOverlayCloses, type MenuItem } from '../ui/overlay';
+import { withSetlist, type Setlist } from '../setlists/model';
+import { loadLastAddedTo, loadSetlists, saveChanged } from '../setlists/store';
+import { closeOverlay, overlayOpen, showMenu, whenOverlayCloses, type MenuItem } from '../ui/overlay';
 import { el, plural } from '../ui/dom';
 import { Toast } from '../ui/toast';
 import { failed, failedOnce, showFailuresWith } from '../ui/failure';
@@ -333,7 +333,6 @@ export class Library implements LibraryHost {
 
   originalOf(id: string) { return this.originals.find((s) => s.id === id); }
   titleOf(scoreId: string) { const o = this.originalOf(scoreId); return (o && titleOf(o.path)) ?? this.titles[scoreId] ?? 'Missing score'; }
-  setlist(id: string) { return this.setlists.find((s) => s.id === id); }
 
   /** Keep the setlists' pages saved offline, and show how much is. */
   pin() {
@@ -371,42 +370,42 @@ export class Library implements LibraryHost {
     return this.change(withSetlist(this.setlists, s));
   }
 
-  async deleteSetlist(s: Setlist): Promise<boolean> {
-    try {
-      await deleteSetlist(this.setlists, s.id);
-    } catch (e) {
-      this.say(failed('delete', e, s.title));
-      return false;
-    }
-    this.setlists = this.setlists.filter((x) => x.id !== s.id);
-    this.render();
-    return true;
+  setlistHost(): SetlistHost {
+    return {
+      setlists: () => this.setlists,
+      change: (next, scores = []) => {
+        for (const x of scores) this.remember(x);
+        void this.change(next, scores.flatMap((x) => scoreEntries(x.state)));
+      },
+      openRow: (id) => { this.openRows.add(id); },
+      addedTo: (id) => {
+        this.lastAddedTo = id;
+        this.openRows.add(id);
+      },
+      deleted: (s) => {
+        this.setlists = this.setlists.filter((x) => x.id !== s.id);
+        this.render();
+        this.toast.say(`Deleted “${s.title}”.`);
+      },
+      fail: (t) => this.say(t),
+      say: (t, action) => this.toast.say(t, action),
+    };
   }
 
-  addedTo(id: string) {
-    this.lastAddedTo = id;
-    void saveLastAddedTo(id).catch((e) => failedOnce('save the setlist last added to', e));
+  addScores(id: string) {
+    addScoresToSetlist(this.setlistHost(), id, {
+      originals: this.originals,
+      saved: this.saved,
+      open: (o) => this.openForDialog(o),
+      askPasswords: (files) => this.askPasswords(files),
+    });
   }
 
-  /**
-   * "Add to <default setlist>" and "Add to setlist…" for a score, or `excerpt` of it, called
-   * `what`; the second opens a menu of setlists below `anchor`, with New setlist….
-   */
-  addToItems(anchor: Element, scoreId: string, what: string, excerpt: Excerpt = {}): MenuItem[] {
-    const add = (s: Setlist) => {
-      s = this.setlist(s.id) ?? s;
-      this.openRows.add(s.id);
-      this.addedTo(s.id);
-      void this.change(withSetlist(this.setlists, addEntries(s, [{ scoreId, excerpt }])));
-      this.toast.say(`Added “${what}” to “${s.title}”.`);
+  addToItems(anchor: Element, scoreId: string, what: string, excerpt?: Excerpt): MenuItem[] {
+    return addToSetlistItems(this.setlistHost(), anchor, scoreId, what, this.lastAddedTo, excerpt, () => {
       const o = this.originalOf(scoreId);
       if (o) this.askPasswords([o]);
-    };
-    const d = defaultSetlist(this.setlists, this.lastAddedTo);
-    return [
-      ...(d ? [{ label: `Add to “${d.title}”`, run: () => add(d) }] : []),
-      { label: 'Add to setlist…', run: () => pickSetlist(anchor, `Add “${what}” to`, this.setlists, add, scoreId) },
-    ];
+    });
   }
 
   exportPdf(title: string, what: (Excerpt & { scoreId: string })[]) {
@@ -451,15 +450,16 @@ export class Library implements LibraryHost {
     if (!sc) return;
     this.remember(sc);
     pick(sc);
-    whenOverlayCloses(() => sc.close());
+    if (overlayOpen()) whenOverlayCloses(() => sc.close());
+    else sc.close();
   }
 
-  remember(sc: ExcerptSource) {
+  private remember(sc: ExcerptSource) {
     this.saved.set(sc.state.score.id, sc.state.score);
     this.aspects.set(sc.state.score.id, sc.aspects);
   }
 
-  async openForDialog(o: SourceFile): Promise<LibraryScore | null> {
+  private async openForDialog(o: SourceFile): Promise<LibraryScore | null> {
     this.toast.say(`Opening “${titleOf(o.path)}”…`);
     try {
       // Opening is a tap, so it can also allow access to the scores folder for this session.
@@ -473,7 +473,7 @@ export class Library implements LibraryHost {
     }
   }
 
-  askPasswords(files: readonly SourceFile[]) {
+  private askPasswords(files: readonly SourceFile[]) {
     void askPasswordsOf(files).then((any) => { if (any) this.accessAllowed(); });
   }
 
