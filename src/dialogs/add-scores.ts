@@ -6,32 +6,24 @@ import { type Excerpt, ends, excerptName, namedExcerptOf, sameExcerpt, sortedExc
 import { byFolder, folderOf, titleOf } from '../originals/path-utils';
 import { type SourceFile } from '../originals/types';
 import type { NamedExcerpt, Score } from '../scores/model';
-import type { Setlist } from '../setlists/model';
+import { addEntries, withSetlist } from '../setlists/model';
 import { button, CHEVRON, el, icon, plural } from '../ui/dom';
+import { failed } from '../ui/failure';
 import { buttonRow, closeOverlay, showDialog, whenOverlayCloses } from '../ui/overlay';
 import { _ExcerptStrip, _namedExcerptMenu } from './excerpt-picker';
-import type { ExcerptSource } from './thumbnail-strip';
-import type { LibraryScore } from './open-score';
+import { openScore, type LibraryScore } from './open-score';
+import { askPasswordsOf } from './passwords';
+import { _noteAddedTo, type SetlistHost } from './setlists';
 
-export interface _AddScoresHost {
-  setlist: Setlist;
-  /** The library's scores, in the order shown. */
+export interface AddScoresOptions {
   originals: readonly SourceFile[];
-  /** Scores as last saved, for their named excerpts. */
   saved: ReadonlyMap<string, Score>;
-  /** Open a score to preview; null if it can't be (having said why). */
-  open(o: SourceFile): Promise<LibraryScore | null>;
-  /** Ask in the background for the passwords Volti doesn't know yet of the files of scores just added. */
-  askPasswords(files: readonly SourceFile[]): void;
-  /** Add entries playing these to the end of the setlist; `scores` are the ones they pick excerpts of. */
-  add(entries: { scoreId: string; excerpt: Excerpt }[], scores: ExcerptSource[]): void;
+  open?(o: SourceFile): Promise<LibraryScore | null>;
+  askPasswords?(files: readonly SourceFile[]): void;
 }
 
-/**
- * One entry to add: the whole score, a named excerpt ticked under it, or an excerpt picked in its
- * preview.
- */
-interface Choice { excerpt: Excerpt; label: string | null; named?: boolean; src?: ExcerptSource }
+/** One entry to add: the whole score, a named excerpt ticked under it, or an excerpt picked in its preview. */
+interface Choice { excerpt: Excerpt; label: string | null; named?: boolean }
 
 /** A row's title, with what else it says ("in this setlist"), wrapping beside its checkbox. */
 function pickText(title: string, meta = ''): HTMLElement {
@@ -47,8 +39,10 @@ function pickText(title: string, meta = ''): HTMLElement {
  * score: several, for a setlist that comes back to the score (the Kyrie, another piece, then the
  * Gloria).
  */
-export function openAddScores(h: _AddScoresHost) {
-  const s = h.setlist;
+export function openAddScores(id: string, h: SetlistHost, options: AddScoresOptions) {
+  const s = h.setlists().find((x) => x.id === id);
+  if (!s) return;
+  const { originals: all, saved } = options;
   /** By score, the entries to add, in the order picked. */
   const picks = new Map<string, Choice[]>();
   const count = () => [...picks.values()].reduce((n, c) => n + c.length, 0);
@@ -64,12 +58,14 @@ export function openAddScores(h: _AddScoresHost) {
     added = true;
     // In at once, the dialog closing on them; their files are read, and passwords asked for, after.
     closeOverlay();
-    const picked = h.originals.flatMap((o) => (picks.get(o.id) ?? []).map((c) => [o.id, c] as const));
-    h.add(
-      picked.map(([scoreId, c]) => ({ scoreId, excerpt: c.excerpt })),
-      [...new Set(picked.flatMap(([, c]) => (c.src ? [c.src] : [])))],
-    );
-    h.askPasswords(h.originals.filter((o) => picks.has(o.id)));
+    const entries = all.flatMap((o) => (picks.get(o.id) ?? []).map((c) => ({ scoreId: o.id, excerpt: c.excerpt })));
+    const now = h.setlists().find((x) => x.id === id);
+    if (now) {
+      _noteAddedTo(h, id);
+      h.change(withSetlist(h.setlists(), addEntries(now, entries)), id);
+      h.say(`Added ${plural(entries.length, 'score')} to “${now.title}”.`);
+    }
+    (options.askPasswords ?? ((files) => void askPasswordsOf(files)))(all.filter((o) => picks.has(o.id)));
   };
   const sync = () => {
     const n = count();
@@ -80,7 +76,7 @@ export function openAddScores(h: _AddScoresHost) {
 
   /** The score's named excerpts to list: all of them, or when searching, those that match unless the score does. */
   const namesShown = (sc: SourceFile, q: string) => {
-    const score = h.saved.get(sc.id), names = score ? sortedExcerpts(score) : [];
+    const score = saved.get(sc.id), names = score ? sortedExcerpts(score) : [];
     return !q || `${titleOf(sc.path)} ${folderOf(sc.path)}`.toLowerCase().includes(q) ? names : names.filter((x) => x.name.toLowerCase().includes(q));
   };
 
@@ -89,8 +85,8 @@ export function openAddScores(h: _AddScoresHost) {
   const fill = (search: string) => {
     list.replaceChildren();
     const q = search.trim().toLowerCase();
-    const shown = h.originals.filter((x) => `${titleOf(x.path)} ${folderOf(x.path)}`.toLowerCase().includes(q) || namesShown(x, q).length);
-    if (!shown.length) list.append(el('p', 'empty', h.originals.length ? `Nothing matches “${search}”.` : 'No scores yet.'));
+    const shown = all.filter((x) => `${titleOf(x.path)} ${folderOf(x.path)}`.toLowerCase().includes(q) || namesShown(x, q).length);
+    if (!shown.length) list.append(el('p', 'empty', all.length ? `Nothing matches “${search}”.` : 'No scores yet.'));
     // As in the library: the top of the folder, then a list for each subfolder, opened by its heading.
     for (const { folder, originals } of byFolder(shown)) {
       const rows = originals.map((sc) => row(sc, namesShown(sc, q)));
@@ -141,7 +137,7 @@ export function openAddScores(h: _AddScoresHost) {
     preview.setAttribute('aria-label', `Preview ${titleOf(sc.path)}`);
     r.append(label, preview);
     // Named excerpts, indented under their score, each with its own Preview.
-    const score = h.saved.get(sc.id);
+    const score = saved.get(sc.id);
     for (const x of score ? names : []) {
       const sub = el('div', 'pick-sub');
       const named = el('label', 'check excerpt');
@@ -187,7 +183,7 @@ export function openAddScores(h: _AddScoresHost) {
   };
   /** Show a score's pages to pick an excerpt of it, starting from `excerpt` (a named excerpt, say). */
   const showPreview = async (o: SourceFile, excerpt: Excerpt = {}) => {
-    const sc = await h.open(o);
+    const sc = await (options.open ?? ((f) => openScore(f).catch((e) => { h.say(failed('open', e, titleOf(f.path))); return null; })))(o);
     if (!sc) return;
     if (!d.isConnected) { sc.close(); return; }
     whenOverlayCloses(() => sc.close());
@@ -197,7 +193,7 @@ export function openAddScores(h: _AddScoresHost) {
       // An excerpt takes the place of the whole score ticked on its own; the same one twice is once.
       // A named excerpt is ticked under its score, rather than shown apart.
       const was = (picks.get(o.id) ?? []).filter((c) => c.label && !sameExcerpt(score.cuts, c.excerpt, excerpt));
-      const choice: Choice = name ? { excerpt: ends(name), label: name.name, named: true, src: sc } : { excerpt, label: excerptName(score, excerpt, sc.aspects), src: sc };
+      const choice: Choice = name ? { excerpt: ends(name), label: name.name, named: true } : { excerpt, label: excerptName(score, excerpt, sc.aspects) };
       picks.set(o.id, [...was, choice]);
       sync();
       back();

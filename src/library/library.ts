@@ -2,12 +2,12 @@
 // setlists), saving changes to them, and opening the reader. The parts it shows are their own
 // files: the folder banner, the setlists and the scores, each given this as its LibraryHost.
 
-import { addScoresToSetlist, addToSetlistItems, type SetlistHost } from '../dialogs/setlists';
+import { openAddScores } from '../dialogs/add-scores';
+import { addToSetlistItems, type SetlistHost } from '../dialogs/setlists';
 import { askPasswordsOf } from '../dialogs/passwords';
 import { openExportPdf } from '../dialogs/export-pdf';
 import { openScore, type LibraryScore } from '../dialogs/open-score';
 import { type NamedExcerptHost } from '../dialogs/named-excerpts';
-import { type ExcerptSource } from '../dialogs/thumbnail-strip';
 import type { Excerpt } from '../scores/excerpts';
 import type { ExportPart } from '../export/pdf';
 import { arrivals, byFolder, titleOf } from '../originals/path-utils';
@@ -20,7 +20,7 @@ import { inboxFiles, leftInApp } from '../originals/incoming-files';
 import { type FolderStatus, type SourceFile } from '../originals/types';
 import { openReader, type ToRead } from '../reader/reader';
 import { knownAspects } from '../originals/read/original';
-import { loadSavedScore, scoreEntries, scoreEntry } from '../scores/store';
+import { loadSavedScore, scoreEntry } from '../scores/store';
 import { type Aspects, type NamedExcerpt, type Score } from '../scores/model';
 import { withSetlist, type Setlist } from '../setlists/model';
 import { loadLastAddedTo, loadSetlists, saveChanged } from '../setlists/store';
@@ -373,32 +373,16 @@ export class Library implements LibraryHost {
   setlistHost(): SetlistHost {
     return {
       setlists: () => this.setlists,
-      change: (next, scores = []) => {
-        for (const x of scores) this.remember(x);
-        void this.change(next, scores.flatMap((x) => scoreEntries(x.state)));
-      },
-      openRow: (id) => { this.openRows.add(id); },
-      addedTo: (id) => {
-        this.lastAddedTo = id;
-        this.openRows.add(id);
-      },
-      deleted: (s) => {
-        this.setlists = this.setlists.filter((x) => x.id !== s.id);
-        this.render();
-        this.toast.say(`Deleted “${s.title}”.`);
-      },
+      change: (next, openId) => { if (openId) this.openRows.add(openId); void this.change(next); },
+      addedTo: (id) => { this.lastAddedTo = id; },
+      deleted: (s) => { this.setlists = this.setlists.filter((x) => x.id !== s.id); this.render(); this.toast.say(`Deleted “${s.title}”.`); },
       fail: (t) => this.say(t),
       say: (t, action) => this.toast.say(t, action),
     };
   }
 
   addScores(id: string) {
-    addScoresToSetlist(this.setlistHost(), id, {
-      originals: this.originals,
-      saved: this.saved,
-      open: (o) => this.openForDialog(o),
-      askPasswords: (files) => this.askPasswords(files),
-    });
+    openAddScores(id, this.setlistHost(), { originals: this.originals, saved: this.saved, open: (o) => this.openForDialog(o), askPasswords: (f) => this.askPasswords(f) });
   }
 
   addToItems(anchor: Element, scoreId: string, what: string, excerpt?: Excerpt): MenuItem[] {
@@ -448,15 +432,9 @@ export class Library implements LibraryHost {
   async withPages(o: SourceFile, pick: (sc: LibraryScore) => void) {
     const sc = await this.openForDialog(o);
     if (!sc) return;
-    this.remember(sc);
     pick(sc);
     if (overlayOpen()) whenOverlayCloses(() => sc.close());
     else sc.close();
-  }
-
-  private remember(sc: ExcerptSource) {
-    this.saved.set(sc.state.score.id, sc.state.score);
-    this.aspects.set(sc.state.score.id, sc.aspects);
   }
 
   private async openForDialog(o: SourceFile): Promise<LibraryScore | null> {
@@ -465,6 +443,8 @@ export class Library implements LibraryHost {
       // Opening is a tap, so it can also allow access to the scores folder for this session.
       const sc = await openScore(o);
       this.toast.hide();
+      this.saved.set(sc.state.score.id, sc.state.score);
+      this.aspects.set(sc.state.score.id, sc.aspects);
       this.accessAllowed();
       return sc;
     } catch (e) {

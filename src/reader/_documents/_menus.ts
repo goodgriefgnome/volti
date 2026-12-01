@@ -2,7 +2,8 @@
 // (another entry's cuts, removing an entry, adding scores, a score's named excerpts), the ⋯
 // menu's items, and exporting. Each is given the document it acts for and the host.
 
-import { addScoresToSetlist, addToSetlistItems, pickEntryExcerpt, removeSetlistEntry, setlistMenuItems, type SetlistHost } from '../../dialogs/setlists';
+import { openAddScores } from '../../dialogs/add-scores';
+import { addToSetlistItems, pickEntryExcerpt, removeSetlistEntry, setlistMenuItems, type SetlistHost } from '../../dialogs/setlists';
 import { moveToFolder, renameFile, type ScoreFileHost } from '../../dialogs/score-files';
 import { openExportPdf } from '../../dialogs/export-pdf';
 import { addNamedExcerpt, changeNamedExcerpt, deleteNamedExcerpt, type NamedExcerptHost } from '../../dialogs/named-excerpts';
@@ -13,7 +14,7 @@ import type { SourceFile } from '../../originals/types';
 import { canvasesOf } from '../../page-cache/cache';
 import { ends, sameExcerpt, sortedExcerpts, type Excerpt } from '../../scores/excerpts';
 import type { NamedExcerpt, Score } from '../../scores/model';
-import { loadSavedScore, saveScore } from '../../scores/store';
+import { loadSavedScore } from '../../scores/store';
 import { moveEntry, withSetlist, type Setlist } from '../../setlists/model';
 import { loadLastAddedTo } from '../../setlists/store';
 import { button, dpr } from '../../ui/dom';
@@ -142,20 +143,14 @@ async function askToDeleteNamed(h: DocumentHost, scoreId: string, x: NamedExcerp
 function setlistHost(h: DocumentHost, setlistId?: string, open?: OpenScore): SetlistHost {
   return {
     setlists: () => h.live.all,
-    change: (next, scores) => {
+    change: (next) => {
       const before = setlistId ? h.live.get(setlistId) : undefined;
-      for (const x of scores ?? []) {
-        if (open?.state === x.state) h.live.saveScore(open);
-        else void saveScore(x.state).catch((e) => h.say(failed('save the excerpts picked', e)));
-      }
+      if (open) h.live.saveScore(open);
       h.live.change(next);
       const after = setlistId ? h.live.get(setlistId) : undefined;
       if (after?.entries.length && (after.entries !== before?.entries || after.title !== before?.title)) h.shown();
     },
-    deleted: (s) => {
-      h.live.change(h.live.all.filter((x) => x.id !== s.id));
-      h.leave();
-    },
+    deleted: (s) => { h.live.change(h.live.all.filter((x) => x.id !== s.id)); h.leave(); },
     say: (t, action) => h.say(t, action),
   };
 }
@@ -186,11 +181,7 @@ async function changeEntry(h: DocumentHost, setlistId: string, entryId: string, 
   if (!(await h.access())) { h.titleMenu(); return; }
   const entry = h.live.get(setlistId)?.entries.find((e) => e.id === entryId);
   const cur = entry && await h.open(entry.scoreId);
-  if (!cur?.draw || !entry) {
-    h.say(`Could not open “${title}”.`);
-    h.titleMenu();
-    return;
-  }
+  if (!cur?.draw || !entry) { h.say(`Could not open “${title}”.`); h.titleMenu(); return; }
   pickEntryExcerpt(source(cur), title, setlistId, entryId, setlistHost(h, setlistId, cur));
   reopenAfter(h);
 }
@@ -213,7 +204,7 @@ export async function addScores(h: DocumentHost, setlistId: string) {
   await h.live.flush();
   const saved = await Promise.all(h.library.map((o) => loadSavedScore(o.id)));
   if (!h.live.get(setlistId)) { h.titleMenu(); return; }
-  addScoresToSetlist(setlistHost(h, setlistId), setlistId, {
+  openAddScores(setlistId, setlistHost(h, setlistId), {
     originals: h.library,
     saved: new Map(saved.filter((x): x is Score => !!x).map((x) => [x.id, x])),
   });
