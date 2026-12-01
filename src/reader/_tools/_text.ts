@@ -6,16 +6,16 @@
 import { ACADEMICO, fontChoices, fontMetrics, shapeWith, type FontChoice } from '../../fonts/fonts';
 import { mix } from '../../markings/draw';
 import { compactMarking, type Marking } from '../../markings/model';
-import { baselineStart, markingColors, textMarking, type Background, type PlacedMarking } from '../../markings/placed';
+import { baselineStart, markingColors, textMarking, type PlacedMarking } from '../../markings/placed';
 import { saveGlyphs } from '../../markings/store';
-import { backgroundOf, ownColor, type BackgroundChoice, type ColorChoice } from '../../markings/tool-settings';
+import { backgroundOf, ownColor } from '../../markings/tool-settings';
 import { replaceMarking, setInk, textResized, textSizeOf } from '../../scores/edits';
 import { claimMarking } from '../../scores/ownership';
 import { centreOnFrame, movedTo } from '../../scores/placing';
 import type { FrameSlot } from '../_slots';
 import { showTextPanel, type TextPanel } from './_tool-panels';
 import { textFace, type Look } from './_faces';
-import { placingTool } from './_placing';
+import { lookActions, placingTool } from './_placing';
 import type { Selection, Tool, ToolHost } from './_tool';
 import { TypingField } from './_typing';
 import { failed, failedOnce } from '../../ui/failure';
@@ -177,32 +177,6 @@ export const textTool = (host: ToolHost): Tool => {
 
   /* ---------- the panel ---------- */
 
-  /** A colour from the panel: the selected text marking takes it, and so do new ones. */
-  const panelColor = (c: ColorChoice) => {
-    const sel = selectedText();
-    if (sel && sel.marking.color !== ownColor(c)) {
-      const { color: _, ...rest } = sel.marking, own = ownColor(c);
-      const marked: PlacedMarking = own ? { ...rest, color: own } : rest;
-      host.commit(sel.slot, replaceMarking(host.scoreOf(sel.slot).state, sel.page, sel.marking, marked), sel.cut, { ...sel, marking: marked });
-    }
-    host.setSettings((s) => ({ ...s, text: { ...s.text, color: c } }));
-  };
-
-  /** A background shape or colour from the panel: the selected text marking takes it, and so do new ones. */
-  const panelBackground = (change: { shape?: BackgroundChoice; color?: ColorChoice }) => {
-    const sel = selectedText();
-    if (sel) {
-      const was: Background | undefined = sel.marking.background;
-      const next = backgroundOf(change.shape ?? was?.shape ?? 'none', change.color ?? was?.color ?? 'default');
-      if (JSON.stringify(next) !== JSON.stringify(was)) {
-        const { background: _, ...rest } = sel.marking;
-        const marked: PlacedMarking = next ? { ...rest, background: next } : rest;
-        host.commit(sel.slot, replaceMarking(host.scoreOf(sel.slot).state, sel.page, sel.marking, marked), sel.cut, { ...sel, marking: marked });
-      }
-    }
-    host.setSettings((s) => ({ ...s, text: { ...s.text, ...(change.shape !== undefined ? { background: change.shape } : {}), ...(change.color !== undefined ? { backgroundColor: change.color } : {}) } }));
-  };
-
   /** A font from the panel: the font of new text, of the text being typed, and of the selected text marking. */
   const setFont = (id: string) => {
     host.setSettings((s) => ({ ...s, text: { ...s.text, font: id } }));
@@ -241,7 +215,7 @@ export const textTool = (host: ToolHost): Tool => {
         background: sel ? sel.background?.shape ?? 'none' : t.background,
         backgroundColor: sel ? sel.background?.color ?? 'default' : t.backgroundColor,
       };
-      showTextPanel(anchor, v, { font: setFont, color: panelColor, background: (b) => panelBackground({ shape: b }), backgroundColor: (c) => panelBackground({ color: c }) });
+      showTextPanel(anchor, v, { font: setFont, ...lookActions(host, selectedText, (_sel, c) => host.setSettings((s) => ({ ...s, text: { ...s.text, ...c } }))) });
     },
     onEquipped() {
       equipped = true;

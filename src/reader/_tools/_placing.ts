@@ -3,7 +3,9 @@
 // and a press on empty music shows a ghost and places. What differs is what a tool gives (`Placing`).
 
 import type { Marking, Point } from '../../markings/model';
-import { markingExtent, type PlacedMarking } from '../../markings/placed';
+import { markingExtent, type Background, type PlacedMarking } from '../../markings/placed';
+import { backgroundOf, ownColor, type BackgroundChoice, type ColorChoice } from '../../markings/tool-settings';
+import { replaceMarking } from '../../scores/edits';
 import type { Placed } from '../../scores/frames';
 import { symbolSizeOf, type Cut, type State } from '../../scores/model';
 import { centreOnFrame, extentOnFrame, handleRadius, MIN_BOX_PX, movedTo, pressOnSelection, resizedFrom, selectionBox, thisTimeOnly, type Selected } from '../../scores/placing';
@@ -12,7 +14,40 @@ import { loupeTarget, type SharpInk } from '../_loupe';
 import { slotUnder, type FrameSlot } from '../_slots';
 import { SelectionBox } from './_selection';
 import { TOOL_LABELS, type Press, type Selection, type Tool, type ToolHost, type ToolName } from './_tool';
+import type { LookActions } from './_tool-panels';
 
+export type BackgroundChange = { background: BackgroundChoice } | { backgroundColor: ColorChoice };
+export type StyleChange = { color: ColorChoice } | BackgroundChange;
+
+export const nextBackground = (was: Background | undefined, c: BackgroundChange): Background | undefined =>
+  backgroundOf('background' in c ? c.background : was?.shape ?? 'none', 'backgroundColor' in c ? c.backgroundColor : was?.color ?? 'default');
+
+export function withBackground<T extends { background?: Background }>(item: T, background: Background | undefined): T {
+  const { background: _, ...rest } = item;
+  return (background ? { ...rest, background } : rest) as T;
+}
+
+/** `m` with a colour or background choice applied, or `m` itself when its look is unchanged. */
+export function _restyleMarking(m: PlacedMarking, change: StyleChange): PlacedMarking {
+  if ('color' in change) {
+    const color = ownColor(change.color), { color: _, ...rest } = m;
+    return color === m.color ? m : color ? { ...rest, color } : rest;
+  }
+  const background = nextBackground(m.background, change);
+  return background?.shape === m.background?.shape && background?.color === m.background?.color ? m : withBackground(m, background);
+}
+
+/** Panel actions that restyle the selected marking on its score and pass the choice to `save`. */
+export function lookActions(host: ToolHost, selected: () => Selection | undefined, save: (sel: Selection | undefined, change: StyleChange) => void): LookActions {
+  const apply = (change: StyleChange) => {
+    const sel = selected(), marked = sel && _restyleMarking(sel.marking, change);
+    if (sel && marked && marked !== sel.marking) {
+      host.commit(sel.slot, replaceMarking(host.scoreOf(sel.slot).state, sel.page, sel.marking, marked), sel.cut, { ...sel, marking: marked });
+    }
+    save(sel, change);
+  };
+  return { color: (color) => apply({ color }), background: (background) => apply({ background }), backgroundColor: (backgroundColor) => apply({ backgroundColor }) };
+}
 
 /**
  * The selected marking's box on `item`'s frame, and the radius of its handles (frame widths), with

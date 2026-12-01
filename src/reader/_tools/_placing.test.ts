@@ -4,7 +4,7 @@ import { addGlyph } from '../../markings/glyphs';
 import { pack } from '../../scores/frames';
 import { A4, aspects, cut, state } from '../../scores/testing';
 import type { FrameSlot } from '../_slots';
-import { _lifted, _tapAction, placingTool } from './_placing';
+import { _lifted, _restyleMarking, _tapAction, placingTool } from './_placing';
 import type { Press, ToolHost } from './_tool';
 
 const marking = (text: string): PlacedMarking => ({ kind: 'symbol', text, font: 'f', glyphs: [], at: [0.5, 0.5], size: 0.05 });
@@ -15,6 +15,21 @@ describe('_tapAction', () => {
   it('selects another marking', () => expect(_tapAction(a, b)).toBe('select'));
   it('selects a marking when nothing was selected', () => expect(_tapAction(undefined, a)).toBe('select'));
   it('places on empty music', () => expect(_tapAction(undefined, undefined)).toBe('place'));
+});
+
+describe('_restyleMarking', () => {
+  it('sets or clears colour and background, and returns the same marking when unchanged', () => {
+    expect(_restyleMarking(a, { color: 'default' })).toBe(a);
+    const red = _restyleMarking(a, { color: '#c2271d' });
+    expect(red).toEqual({ ...a, color: '#c2271d' });
+    expect(_restyleMarking(red, { color: '#c2271d' })).toBe(red);
+    expect(_restyleMarking(red, { color: 'default' })).toEqual(a);
+    const boxed = _restyleMarking(a, { background: 'box' });
+    expect(_restyleMarking(boxed, { background: 'box' })).toBe(boxed);
+    const tinted = _restyleMarking(boxed, { backgroundColor: '#fff09a' });
+    expect(tinted.background).toEqual({ shape: 'box', color: '#fff09a' });
+    expect(_restyleMarking(tinted, { background: 'none' })).toEqual(a);
+  });
 });
 
 describe('_lifted', () => {

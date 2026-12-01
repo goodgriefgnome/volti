@@ -5,10 +5,10 @@
 
 import { addAdhoc, findSymbol, moveGroup, moveSymbol, nextSymbol, replaceSymbol, scaleOf, symbolsOf, type LibrarySymbol, type SymbolAt, type SymbolLibrary } from '../../markings/symbol-library';
 import { compactMarking, type Marking } from '../../markings/model';
-import { markingColors, type Background, type PlacedMarking } from '../../markings/placed';
+import { markingColors, type PlacedMarking } from '../../markings/placed';
 import { BRAVURA } from '../../fonts/fonts';
 import { saveLibrary } from '../../markings/store';
-import { backgroundOf, ownColor, type BackgroundChoice, type ColorChoice } from '../../markings/tool-settings';
+import { ownColor } from '../../markings/tool-settings';
 import { replaceMarking, setInk, setSymbolSize } from '../../scores/edits';
 import { symbolSizeOf } from '../../scores/model';
 import { claimMarking } from '../../scores/ownership';
@@ -20,7 +20,7 @@ import { lastSymbol, makeSymbol, reorderedCurrents, savedLibrary, symbolLibrary 
 import type { SymbolSettingsView } from './_tool-panels';
 import { symbolFace, type Look } from './_faces';
 import type { FrameSlot } from '../_slots';
-import { placingTool } from './_placing';
+import { lookActions, nextBackground, placingTool, withBackground, type StyleChange } from './_placing';
 import type { Selection, Tool, ToolHost } from './_tool';
 import { failed } from '../../ui/failure';
 
@@ -133,10 +133,9 @@ export const symbolTool = (host: ToolHost): Tool => {
     if (!lib) return;
     const size = (marking.size / scaleOf(lib, marking.font, marking.text)) * sym.scale;
     // It keeps its own colour, background and pass, not the new symbol's.
-    const { background: _, ...fresh } = placed(sym, marking.at, size);
     const replacement = compactMarking({
-      ...fresh, ...(marking.color ? { color: marking.color } : {}), ...(marking.background ? { background: { ...marking.background } } : {}),
-      ...(marking.pass !== undefined ? { pass: marking.pass } : {}),
+      ...withBackground(placed(sym, marking.at, size), marking.background && { ...marking.background }),
+      ...(marking.color ? { color: marking.color } : {}), ...(marking.pass !== undefined ? { pass: marking.pass } : {}),
     }) as PlacedMarking;
     host.commit(sel.slot, setSymbolSize(replaceMarking(host.scoreOf(sel.slot).state, sel.page, marking, replacement), size / sym.scale), sel.cut, { ...sel, marking: replacement });
     host.select({ ...sel, marking: replacement });
@@ -226,40 +225,13 @@ export const symbolTool = (host: ToolHost): Tool => {
 
   /* ---------- the panel ---------- */
 
-  /** A colour from the panel: the selected symbol takes it, and so do new ones. */
-  const panelColor = (c: ColorChoice) => {
-    const sel = selectedSymbol();
-    if (sel && sel.marking.color !== ownColor(c)) {
-      const { color: _, ...rest } = sel.marking, own = ownColor(c);
-      const marked: PlacedMarking = own ? { ...rest, color: own } : rest;
-      host.commit(sel.slot, replaceMarking(host.scoreOf(sel.slot).state, sel.page, sel.marking, marked), sel.cut, { ...sel, marking: marked });
-    }
-    host.setSettings((s) => ({ ...s, symbol: { color: c } }));
-  };
-
-  /**
-   * A background shape or colour from the panel: the selected symbol takes it, and so does the
-   * library symbol (the selected symbol's, or with none selected the tool's), which the next
-   * marking of it is a copy of.
-   */
-  const panelBackground = (change: { shape?: BackgroundChoice; color?: ColorChoice }) => {
-    const sel = selectedSymbol();
-    const resolve = (was: Background | undefined) => backgroundOf(change.shape ?? was?.shape ?? 'none', change.color ?? was?.color ?? 'default');
-    let next: Background | undefined;
-    if (sel) {
-      next = resolve(sel.marking.background);
-      if (JSON.stringify(next) !== JSON.stringify(sel.marking.background)) {
-        const { background: _, ...rest } = sel.marking;
-        const marked: PlacedMarking = next ? { ...rest, background: next } : rest;
-        host.commit(sel.slot, replaceMarking(host.scoreOf(sel.slot).state, sel.page, sel.marking, marked), sel.cut, { ...sel, marking: marked });
-      }
-    }
+  /** Save a colour or background choice from the panel: colour in settings, background on the library symbol. */
+  const saveStyle = (sel: Selection | undefined, change: StyleChange) => {
+    if ('color' in change) { host.setSettings((s) => ({ ...s, symbol: { color: change.color } })); return; }
     const at = lib && sel && findSymbol(lib, sel.marking.font, sel.marking.text);
     const sym = sel ? lib && at && symbolsOf(lib, at.group)[at.index] : picked();
-    if (lib && sym) {
-      const { background: _, ...rest } = sym, was = sel ? next : resolve(sym.background);
-      setLibrary(replaceSymbol(lib, sym, was ? { ...rest, background: was } : rest));
-    } else setFace();
+    if (lib && sym) setLibrary(replaceSymbol(lib, sym, withBackground(sym, nextBackground((sel?.marking ?? sym).background, change))));
+    else setFace();
   };
 
   const placing = placingTool(host, {
@@ -297,7 +269,7 @@ export const symbolTool = (host: ToolHost): Tool => {
         moveGroup: moveGroupTo,
         add: addSymbol,
         edit: () => { if (lib) editLibrary({ library: () => lib!, change: setLibrary }); },
-      }, v, { color: panelColor, background: (b) => panelBackground({ shape: b }), backgroundColor: (c) => panelBackground({ color: c }) });
+      }, v, lookActions(host, selectedSymbol, saveStyle));
     },
     async onEquipped() {
       equipped = true;
