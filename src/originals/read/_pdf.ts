@@ -21,7 +21,7 @@ import { _contents, _noteContents } from '../_record-store';
 import type { Crop } from '../../page-cache/types';
 import type { Content, OpenPages, Readable } from '../_types';
 import { titleOf } from '../path-utils';
-import { PasswordNotGiven, type AskPassword, type MusicPdf, type SourceFile } from '../types';
+import { PasswordNotGiven, type AskPassword, type MusicPdf } from '../types';
 
 /** How far into a file a PDF's header may start. */
 const PDF_HEADER_WITHIN = 1024;
@@ -58,44 +58,8 @@ const namesEncrypt = (b: Uint8Array) => holds(b, ENCRYPT);
 /** Whether a PDF, all of whose bytes are `b`, is encrypted, by its ends. */
 export const isEncryptedPdf = (b: Uint8Array) => namesEncrypt(b.subarray(0, PDF_ENDS)) || namesEncrypt(b.subarray(Math.max(0, b.length - PDF_ENDS)));
 
-/** The password remembered for a file, if it has needed one. */
+/** The password remembered for a file, if it has been read. */
 const savedPassword = (id: string) => _contents(id).password;
-
-/**
- * The passwords to try for an original's PDF, once it has been tried without one: the one
- * remembered for it, then each one `ask` gives. `refused` once there are no more.
- */
-class Passwords {
-  private tried?: string;
-  refused = false;
-
-  private constructor(private o: SourceFile, private saved: string | undefined, private ask?: AskPassword) {}
-
-  static async for(o: SourceFile, ask?: AskPassword) { return new Passwords(o, savedPassword(o.id), ask); }
-
-  /** The next password to try, after one that was `wrong`: null when there is none. */
-  async next(wrong: boolean): Promise<string | null> {
-    if (this.saved !== undefined && this.tried === undefined) return (this.tried = this.saved);
-    const p = this.ask ? await this.ask(titleOf(this.o.path), wrong || this.tried !== undefined) : null;
-    if (p === null) this.refused = true;
-    else this.tried = p;
-    return p;
-  }
-
-  /**
-   * The PDF opened: remember what was found, if it is new: a password given, or '' for one that
-   * needed none (pdf.js never asked), from any read. Without a way to ask, only '' can be new.
-   */
-  async keep() {
-    const found = this.tried ?? '';
-    if (found !== this.saved) await _noteContents(this.o.id, { password: found });
-  }
-
-  /** Why opening stopped: PasswordNotGiven when it was for want of a password. */
-  failure(e: unknown) {
-    return this.refused ? new PasswordNotGiven(`“${titleOf(this.o.path)}” needs its password`) : e;
-  }
-}
 
 /** How many pixels wide a page is drawn when its music can't be had as it is. */
 const DRAWN_W = 2000;
@@ -126,10 +90,26 @@ export async function readPdf(f: Readable, ask?: AskPassword): Promise<Content> 
 
 /** Open the encrypted PDF `file` with pdf.js only to find its password, asking `ask` for it; nothing is kept of the document. */
 async function checkPassword(f: Readable, file: File, ask?: AskPassword): Promise<void> {
-  const passwords = await Passwords.for(f, ask);
-  const doc = await openPdf(new Uint8Array(await file.arrayBuffer()), (wrong) => passwords.next(wrong)).catch((e: unknown) => { throw passwords.failure(e); });
+  let tried: string | undefined, refused = false;
+  const doc = await openPdf(new Uint8Array(await file.arrayBuffer()), async (wrong) => {
+    const p = ask ? await ask(titleOf(f.path), wrong || tried !== undefined) : null;
+    if (p === null) refused = true; else tried = p;
+    return p;
+  }).catch((e: unknown) => {
+    throw refused ? new PasswordNotGiven(`“${titleOf(f.path)}” needs its password`) : e;
+  });
   doc.close();
-  await passwords.keep();
+  await _noteContents(f.id, { password: tried ?? '' });
+}
+
+/** Open a PDF already read (`readPdf`), giving pdf.js the password remembered for it once. */
+function openSavedPdf(id: string, bytes: Uint8Array): Promise<PdfSource> {
+  let first = true;
+  return openPdf(bytes, async () => {
+    if (!first) return null;
+    first = false;
+    return savedPassword(id) ?? '';
+  });
 }
 
 class PdfContent implements Content {
@@ -137,7 +117,7 @@ class PdfContent implements Content {
 
   /** For export: the music as a PDF pdf-lib can read, worked out now. */
   async pdf(): Promise<MusicPdf> {
-    return pdfOf(this.f, await this.f.file());
+    return pdfOf(this.f.id, await this.f.file());
   }
 
   /**
@@ -145,73 +125,51 @@ class PdfContent implements Content {
    * read. It never asks, as it may be a background draw.
    */
   async pages(): Promise<OpenPages> {
-    let first = true;
-    const password = async () => {
-      if (!first) return null;
-      first = false;
-      return savedPassword(this.f.id) ?? '';
-    };
-    return openPdf(new Uint8Array(await (await this.f.file()).arrayBuffer()), password);
+    return openSavedPdf(this.f.id, new Uint8Array(await (await this.f.file()).arrayBuffer()));
   }
 }
 
 /**
- * The PDF `o`, whose bytes are `file`, as a PDF pdf-lib and pdf.js can read. An encrypted one
- * tries the password remembered for it, then asks `ask` (with none, it gives up:
- * PasswordNotGiven), and remembers the one that opens it.
+ * The PDF `id`, whose bytes are `file`, as a PDF pdf-lib and pdf.js can read: decrypted with the
+ * password remembered for it, or drawn where it can't be had as it is.
  */
-async function pdfOf(o: SourceFile, file: File, ask?: AskPassword): Promise<MusicPdf> {
+async function pdfOf(id: string, file: File): Promise<MusicPdf> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const lib = await import('pdf-lib');
-  /** The PDF as it is, where pdf-lib can read it. */
   const asItIs = async (): Promise<MusicPdf> => {
     try {
       await lib.PDFDocument.load(bytes);
     } catch (e) {
       console.warn('Drawing the pages, as pdf-lib can\'t read them:', e);
-      return pagesDrawn(o, bytes, ask, 'unreadable');
+      return pagesDrawn(id, bytes, 'unreadable');
     }
     return { bytes };
   };
   if (!isEncryptedPdf(bytes)) return asItIs();
   const { decryptPDF } = await import('@pdfsmaller/pdf-decrypt');
-  // First without a password, as a PDF that only limits what may be done with it has none.
-  const passwords = await Passwords.for(o, ask);
-  let password = '';
-  for (let wrong = false; ; wrong = true) {
-    let decrypted: Uint8Array;
-    try {
-      decrypted = await decryptPDF(bytes, password);
-    } catch (e) {
-      const message = e instanceof Error ? e.message : '';
-      // Its ends named /Encrypt, but not as its encryption.
-      if (message.includes('not encrypted')) return asItIs();
-      if (message.includes('Incorrect password')) {
-        const next = await passwords.next(wrong);
-        if (next === null) throw passwords.failure(e);
-        password = next;
-        continue;
-      }
-      console.warn('Drawing the pages, as they can\'t be decrypted:', e);
-      return pagesDrawn(o, bytes, ask, message.includes('Unsupported encryption') ? 'encryption' : 'unreadable');
-    }
-    await passwords.keep();
-    try {
-      await lib.PDFDocument.load(decrypted);
-    } catch (e) {
-      console.warn('Drawing the pages, as pdf-lib can\'t read them decrypted:', e);
-      return pagesDrawn(o, bytes, ask, 'unreadable');
-    }
-    return { bytes: decrypted };
+  let decrypted: Uint8Array;
+  try {
+    decrypted = await decryptPDF(bytes, savedPassword(id) ?? '');
+  } catch (e) {
+    const message = e instanceof Error ? e.message : '';
+    // Its ends named /Encrypt, but not as its encryption.
+    if (message.includes('not encrypted')) return asItIs();
+    console.warn('Drawing the pages, as they can\'t be decrypted:', e);
+    return pagesDrawn(id, bytes, message.includes('Unsupported encryption') ? 'encryption' : 'unreadable');
   }
+  try {
+    await lib.PDFDocument.load(decrypted);
+  } catch (e) {
+    console.warn('Drawing the pages, as pdf-lib can\'t read them decrypted:', e);
+    return pagesDrawn(id, bytes, 'unreadable');
+  }
+  return { bytes: decrypted };
 }
 
-/** A PDF of each page of `bytes` drawn by pdf.js, with the password if it needs one. */
-async function pagesDrawn(o: SourceFile, bytes: Uint8Array, ask: AskPassword | undefined, why: 'encryption' | 'unreadable'): Promise<MusicPdf> {
-  const passwords = await Passwords.for(o, ask);
-  const source = await openPdf(bytes, (wrong) => passwords.next(wrong)).catch((e: unknown) => { throw passwords.failure(e); });
+/** A PDF of each page of `bytes` drawn by pdf.js, with the password remembered for `id`. */
+async function pagesDrawn(id: string, bytes: Uint8Array, why: 'encryption' | 'unreadable'): Promise<MusicPdf> {
+  const source = await openSavedPdf(id, bytes);
   try {
-    await passwords.keep();
     const lib = await import('pdf-lib');
     const out = await lib.PDFDocument.create();
     for (let num = 1; num <= source.pages; num++) {
