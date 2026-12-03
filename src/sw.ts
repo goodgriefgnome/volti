@@ -27,5 +27,5 @@ self.addEventListener('fetch', (e) => {
 });
 
 precacheAndRoute(self.__WB_MANIFEST);
-// licenses.txt, which the library's menu opens, and lab/, which holds test pages that aren't the app.
-registerRoute(new NavigationRoute(createHandlerBoundToURL('index.html'), { denylist: [/\/licenses\.txt/, /\/lab\//] }));
+// licenses.txt, which the library's menu opens.
+registerRoute(new NavigationRoute(createHandlerBoundToURL('index.html'), { denylist: [/\/licenses\.txt/] }));

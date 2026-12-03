@@ -1,6 +1,5 @@
 // A gesture's fit: what its trials give (its template, its levels, its flags), and the check that
-// gestures turning pages don't conflict. A port of the prototype's `build`, `firesOn`, `conflictOf` and `settle`
-// of public/lab/face-classifier.html; docs/face-classifier-spec.md says what they must be. Pure.
+// gestures turning pages don't conflict. docs/face-classifier-spec.md says what they must be. Pure.
 
 import type { GestureChannels, TurnDir } from './gestures';
 import { framesOf, type Trial } from './_recording';
