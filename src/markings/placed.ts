@@ -189,8 +189,4 @@ export const _placed: _KindBehaviour<PlacedMarking> = {
   annotation: (_t, m) =>
     m.kind === 'text' ? { subtype: 'FreeText', contents: m.text } : { subtype: 'Stamp', contents: m.text, color: m.color ?? colors.color },
   compact: (m) => ({ ...m, at: [round(m.at[0]), round(m.at[1])], size: round(m.size) }),
-  copy: (m) => ({
-    ...m, at: [...m.at], glyphs: m.glyphs.map((g) => [...g]),
-    ...(m.background && { background: { ...m.background } }),
-  }),
 };

@@ -7,12 +7,12 @@
 import { bestExact, standIns } from './_match';
 import { diskBudget, worthSaving } from './_budget';
 import { Held } from './_memory';
-import { resetScheduler, schedule } from './_scheduler';
+import { schedule } from './_scheduler';
 import { Saved, _hearTrouble } from './_disk';
 import { NotSaved, type Crop, type DrawRequest, type Drawn, type PinnedKey } from './types';
 
-let held = new Held();
-let saved = new Saved();
+const held = new Held();
+const saved = new Saved();
 /** The keys (`id/page/pxWidth`) of the pages kept for setlists: written as soon as they are drawn. */
 let pinned = new Set<string>();
 
@@ -151,11 +151,3 @@ export const hasSaved = (id: string): Promise<boolean> => saved.has(id);
 
 /** The room the saved pages take: those kept for setlists, and the rest. */
 export const savedBytes = (): Promise<{ setlists: number; other: number }> => saved.bytes();
-
-/** For tests: forget everything held, queued and known saved, as if the app had just started. */
-export function resetPageCacheForTests(): void {
-  pinned = new Set();
-  held = new Held();
-  saved = new Saved();
-  resetScheduler();
-}

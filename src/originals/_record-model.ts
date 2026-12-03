@@ -29,8 +29,6 @@ export type Where =
   /** Nowhere Volti can find: deleted outside Volti, or purged from Recently removed. */
   | { kind: 'gone' };
 
-export type Kind = Where['kind'];
-
 /** How long a removed file is kept. */
 export const _KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 

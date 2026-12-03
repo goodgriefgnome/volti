@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cutLetter, isLandscape, pack, placeLabel, places, roomBefore, _sameShape } from './frames';
+import { cutLetter, pack, placeLabel, places, roomBefore, _sameShape } from './frames';
 import { A4, aspects, cut, sarabande } from './testing';
 
 describe('pack', () => {
@@ -29,7 +29,6 @@ describe('pack, with pages of different aspects', () => {
   it('gives each frame the shape of its first cut\'s page', () => {
     const frames = pack([cut(0), cut(1)], [A4, WIDE]);
     expect(frames.map((f) => f.aspect)).toEqual([A4, WIDE]);
-    expect(frames.map(isLandscape)).toEqual([false, true]);
   });
   it('starts a new frame for a page of another shape, even when there is room', () => {
     const frames = pack([cut(0, 0, 0.3), cut(1, 0, 0.3)], [A4, WIDE]);
@@ -45,9 +44,6 @@ describe('pack, with pages of different aspects', () => {
     const frames = pack([cut(0), cut(1)], [LETTER, A4]);
     expect(frames.map((f) => f.aspect)).toEqual([LETTER, A4]);
     expect(frames[1].items[0].h).toBeCloseTo(frames[1].aspect);
-  });
-  it('counts a square frame as portrait', () => {
-    expect(isLandscape({ aspect: 1 })).toBe(false);
   });
 });
 

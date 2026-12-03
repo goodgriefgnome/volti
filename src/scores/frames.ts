@@ -16,9 +16,6 @@ export const _SHAPE_TOLERANCE = 0.1;
 
 export const _sameShape = (a: number, b: number) => Math.max(a, b) / Math.min(a, b) <= 1 + _SHAPE_TOLERANCE + _EPS;
 
-/** A frame wider than tall is landscape; any other (a square one too, for now) portrait. */
-export const isLandscape = (f: { aspect: number }) => f.aspect < 1 - _EPS;
-
 export const _ROOM_CUE = 0.2;
 
 /**

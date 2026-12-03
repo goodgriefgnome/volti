@@ -2,7 +2,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Drawing, Paint, PathCmd } from './draw';
 import { addGlyph } from './glyphs';
 import { _placed, backgroundOutline, baselineStart, centred, emExtent, glyphKeysIn, markingColors, markingExtent, setMarkingColors, textMarking, type PlacedMarking } from './placed';
-import { compactMarking, copyMarking, type DrawTarget } from './model';
+import { compactMarking, type DrawTarget } from './model';
 import type { Stroke } from './stroke';
 
 beforeAll(() => {
@@ -77,14 +77,10 @@ describe('placed markings', () => {
     expect(_placed.hitDistance(marking, [0.78, 0.59, 0], 1, 1)).toBeCloseTo(0.05);
     expect(_placed.hitDistance(marking, [0.78, 0.59, 0], 0.04, 1)).toBeUndefined();
   });
-  it('are rounded to 1/10000, and copied apart', () => {
+  it('are rounded to 1/10000', () => {
     const c = _placed.compact({ ...marking, at: [0.123456, 0.654321], size: 0.0351234 });
     expect(c.at).toEqual([0.1235, 0.6543]);
     expect(c.size).toBe(0.0351);
-    const copy = _placed.copy(marking);
-    expect(copy).toEqual(marking);
-    expect(copy.at).not.toBe(marking.at);
-    expect(copy.glyphs[0]).not.toBe(marking.glyphs[0]);
   });
   it('need the glyphs of their fonts', () => {
     const stroke: Stroke = { tool: 'pen', color: '#000', size: 0.002, points: [[0, 0, 0]] };
@@ -186,20 +182,13 @@ describe('backgrounds', () => {
     _placed.draw(t, boxed('box', '#ffff00'));
     expect(shapes[0][1]).toMatchObject({ fill: { color: '#ffff00' } });
   });
-  it('are copied, not shared', () => {
-    const m = boxed('box');
-    const c = _placed.copy(m);
-    expect(c.background).toEqual(m.background);
-    expect(c.background).not.toBe(m.background);
-  });
 });
 
 describe('passes', () => {
   const stroke: Stroke = { tool: 'pen', color: '#000', size: 0.002, points: [[0.1, 0.2, 0.5]], pass: 2 };
-  it('are kept when a marking is compacted or copied', () => {
+  it('are kept when a marking is compacted', () => {
     for (const m of [{ ...marking, pass: 2 }, stroke]) {
       expect(compactMarking(m).pass).toBe(2);
-      expect(copyMarking(m).pass).toBe(2);
     }
   });
 });

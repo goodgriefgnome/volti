@@ -93,5 +93,4 @@ export const _strokes: _KindBehaviour<Stroke> = {
   draw: drawStroke,
   annotation: (t, s) => ({ subtype: 'Ink', paths: [s.points.map((p) => at(t, p))], color: s.color, width: _widthPx(s, 0.5, t.w) }),
   compact: (s) => ({ ...s, points: compact(s.points) }),
-  copy: (s) => ({ ...s, points: s.points.map((p) => [...p]) }),
 };

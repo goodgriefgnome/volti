@@ -47,8 +47,6 @@ export interface _KindBehaviour<M> {
   annotation(t: DrawTarget, m: M): _Annotation;
   /** Rounded, to keep what is stored small. */
   compact(m: M): M;
-  /** A copy that shares nothing with it. */
-  copy(m: M): M;
 }
 
 /** Strokes were stored before other kinds existed, so they carry no kind of their own. */
@@ -58,7 +56,6 @@ export const anchorOf = (m: Marking) => behaviour(m).anchor(m);
 export const mapMarking = (m: Marking, f: (p: Point) => Point) => behaviour(m).map(m, f);
 export const hitDistance = (m: Marking, p: Point, radius: number, aspect: number) => behaviour(m).hitDistance(m, p, radius, aspect);
 export const compactMarking = (m: Marking) => behaviour(m).compact(m);
-export const copyMarking = (m: Marking) => behaviour(m).copy(m);
 
 export const annotationOf = (t: DrawTarget, m: Marking) => behaviour(m).annotation(t, m);
 
