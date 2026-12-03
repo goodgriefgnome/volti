@@ -1,5 +1,5 @@
 // The styles draw their values from base.css's tokens: no colour is written outside them, and
-// sizes, radii, gaps and layers come from the scales (docs/css-system-spec.md).
+// sizes, radii, gaps and layers come from the scales (STYLES.md).
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 

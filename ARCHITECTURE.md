@@ -179,6 +179,45 @@ Check for new scores, linking, unlocking, unlinking and access allowed. It is th
 it: `_folder-banner.ts`, `_setlists-section.ts` and `_scores-section.ts`, which only show the data and
 ask the Library to change it (`change`, `update`, `refresh`).
 
+## Pages and screens
+
+How the reader lays frames out and turns them (`render/strip.ts`, the pager and the screen):
+
+- A frame is shown at its **fitted size**: it may shrink from its full size to fill a share 1/n of
+  the stage along (gaps included), n no more than the document's number of frames and no frame
+  shrinking below the smallest scale. Each frame decides its own size from its own shape, so a page of
+  a two-frame document never shrinks to a third, a document of one frame is at full size, and frames
+  never grow to fill a share. Frames sit centred across, 6 px apart along (`GAP`, `render/screen.ts`).
+- When every frame fits at once the strip is centred along too and the document has one screen;
+  otherwise each screen's first frame is flush with the stage's leading edge and what is left shows
+  the next frame's part.
+- A document has one **list of screens**, worked out from its frames, the stage's size, the smallest
+  scale and Advance alone; nothing else (the screens shown before, how the reader got there) decides
+  where a screen starts. It starts at the first frame. With Advance Page the next starts at the next
+  frame; with Advance Screen at the first frame that isn't whole on this one. The list stops at the
+  first screen on which the last frame is whole, so the last screen may be partly empty.
+- Turning goes to the next or previous screen in the list, so back always undoes forward. Past the
+  list's ends it goes to the next or previous document (`ReaderDocument.next()`), or nowhere.
+  Every way of turning goes through the turn gate.
+- Going to a frame without turning (opening, resuming, the title menu, after an edit that moves the
+  music, a resize, changing Advance or the smallest scale) shows the screen that starts at that
+  frame, else the last screen that starts before it, and lands on the first frame the reader was
+  showing. None of these slides.
+- A turn **slides** the strip along over the slide time (`slide-ms`, 0 to 1,000 ms; 0 and reduced
+  motion don't slide). A turn while a slide moves finishes it at once and starts its own. The turn
+  is taken when it starts, not when the slide ends.
+- A continuous setlist is one document whose strip holds every entry's frames: its list of
+  screens, turning, landing and drawing ahead work on the whole strip, and the title, the score
+  card and the page info follow the current entry (the page info counts only that entry's whole
+  frames on the screen). Every frame belongs to its entry's score, and everything done to a frame
+  (markings, the eraser, selections, the cut editor) is done in that score; undo and redo take back
+  edits in the order made, whichever scores they were in. An entry whose layout isn't known yet
+  (a password never given, a locked folder) makes the mode unavailable until it is.
+- The mode is `Setlist.continuous`, stored with the setlist, kept by Duplicate, and not an undo step.
+  The toolbar's button beside Advance ("Play as one score") is the only place it is set; exporting
+  a setlist doesn't depend on it. Pages kept offline (`offline/pages.ts`) are drawn at the widths the
+  strip gives in the setlist's mode, and depend on the smallest scale, not on Advance.
+
 ## Recipes
 
 **A new kind of marking** (a post-it, say): add it to the `Marking` union in
